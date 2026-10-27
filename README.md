@@ -6,6 +6,8 @@
 
 Two Audio Unit / VST3 plugins for Logic Pro and other hosts on macOS, built for very low tunings and very high gain.
 
+**[Read the walkthrough and user guide (PDF)](docs/Septic-Suite-Walkthrough.pdf)**
+
 ![Septic Rig](docs/images/septic-rig.png)
 
 </div>
