@@ -1,0 +1,18 @@
+Copyright (c) 2026 lepromatous. All rights reserved.
+
+Septic Suite is private software, made for personal and household use. You may
+build it, install it and use it on computers in your own household. You may
+not redistribute it, sell it, or publish modified versions of it without
+written permission.
+
+THIRD-PARTY SOFTWARE
+
+Septic Suite is built with the JUCE framework (https://juce.com), used under
+the terms of the JUCE 8 licence (the free Personal/Starter tier, which covers
+non-commercial and low-revenue use) or, alternatively, the GNU AGPLv3.
+JUCE is copyright Raw Material Software Limited.
+
+VST is a registered trademark of Steinberg Media Technologies GmbH. Audio Units
+and Logic Pro are trademarks of Apple Inc. Any equipment names mentioned in
+documentation are trademarks of their respective owners and are used only to
+describe a sound; Septic Suite is not affiliated with or endorsed by them.

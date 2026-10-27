@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Septic Suite @VERSION@</title>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="11.0"/>
+        </allowed-os-versions>
+    </volume-check>
+
+    <choices-outline>
+        <line choice="au"/>
+        <line choice="vst3"/>
+        <line choice="app"/>
+    </choices-outline>
+
+    <choice id="au" title="Audio Units (Logic Pro, GarageBand)"
+            description="Septic Rig and Septic Throat as Audio Unit effects, in /Library/Audio/Plug-Ins/Components.">
+        <pkg-ref id="@ID@.au"/>
+    </choice>
+    <choice id="vst3" title="VST3 (Ableton Live, Reaper, Cubase…)"
+            description="Septic Rig and Septic Throat as VST3 effects, in /Library/Audio/Plug-Ins/VST3.">
+        <pkg-ref id="@ID@.vst3"/>
+    </choice>
+    <choice id="app" title="Standalone apps"
+            description="Septic Rig and Septic Throat as apps for playing without a DAW, in /Applications/Septic Suite.">
+        <pkg-ref id="@ID@.app"/>
+    </choice>
+
+    <pkg-ref id="@ID@.au" version="@VERSION@" onConclusion="none">au.pkg</pkg-ref>
+    <pkg-ref id="@ID@.vst3" version="@VERSION@" onConclusion="none">vst3.pkg</pkg-ref>
+    <pkg-ref id="@ID@.app" version="@VERSION@" onConclusion="none">app.pkg</pkg-ref>
+</installer-gui-script>

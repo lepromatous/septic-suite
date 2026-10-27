@@ -1,0 +1,446 @@
+// Offline checks for Septic Suite. Runs the real plugin processors on
+// synthetic material (a low-tuned guitar DI and a growled vocal) and
+// measures what can be measured without ears: stability, levels, the gate,
+// aliasing, pitch-shift accuracy and CPU cost. With --render it also writes
+// every factory preset to WAV files for listening.
+//
+//   SepticTests --check
+//   SepticTests --render path/to/folder
+
+#include "Rig/RigProcessor.h"
+#include "Throat/ThroatProcessor.h"
+
+#include <juce_audio_formats/juce_audio_formats.h>
+
+namespace
+{
+constexpr double sampleRate = 48000.0;
+constexpr int blockSize = 256;
+
+int failures = 0;
+
+void check (bool ok, const juce::String& what)
+{
+    std::cout << (ok ? "  ok    " : "  FAIL  ") << what << "\n";
+    if (! ok)
+        ++failures;
+}
+
+double rmsDb (const juce::AudioBuffer<float>& b, int start, int length)
+{
+    double sum = 0.0;
+    int count = 0;
+    for (int c = 0; c < b.getNumChannels(); ++c)
+        for (int i = start; i < std::min (start + length, b.getNumSamples()); ++i)
+        {
+            sum += static_cast<double> (b.getSample (c, i)) * b.getSample (c, i);
+            ++count;
+        }
+    return septic::gainToDb (std::sqrt (sum / std::max (1, count)));
+}
+
+bool finite (const juce::AudioBuffer<float>& b)
+{
+    for (int c = 0; c < b.getNumChannels(); ++c)
+        for (int i = 0; i < b.getNumSamples(); ++i)
+            if (! std::isfinite (b.getSample (c, i)))
+                return false;
+    return true;
+}
+
+// ------------------------------------------------------------ synthetic DI
+
+/// Karplus-Strong string with a pick-shaped excitation. Palm muting is a
+/// darker loop filter and a faster decay.
+void pluck (std::vector<float>& out, int start, double frequency, double seconds, bool muted, float velocity, juce::Random& random)
+{
+    const int period = static_cast<int> (sampleRate / frequency);
+    std::vector<double> loop (static_cast<size_t> (period));
+    double smooth = 0.0;
+    for (auto& s : loop)
+    {
+        smooth += 0.5 * (random.nextDouble() * 2.0 - 1.0 - smooth);
+        s = smooth;
+    }
+    const double decay = muted ? 0.9935 : 0.9993;
+    const double brightness = muted ? 0.32 : 0.5;
+    const int length = static_cast<int> (seconds * sampleRate);
+    double previous = 0.0;
+    for (int i = 0; i < length && start + i < static_cast<int> (out.size()); ++i)
+    {
+        auto& s = loop[static_cast<size_t> (i % period)];
+        const double y = s;
+        s = decay * ((1.0 - brightness) * previous + brightness * y);
+        previous = y;
+        const double fade = muted ? std::min (1.0, (length - i) / (0.01 * sampleRate)) : 1.0;
+        out[static_cast<size_t> (start + i)] += static_cast<float> (y * velocity * fade);
+    }
+}
+
+/// Drop-A riff: galloping palm-muted chugs, an open power chord, a
+/// pinch of tremolo picking, then silence for the gate.
+juce::AudioBuffer<float> guitarDI()
+{
+    const int total = static_cast<int> (sampleRate * 7.5);
+    std::vector<float> di (static_cast<size_t> (total), 0.0f);
+    juce::Random random (1234);
+    const double a1 = 55.0, e2 = 82.41, bb1 = 58.27, f2 = 87.31;
+    const double sixteenth = 60.0 / 170.0 / 4.0;
+
+    double t = 0.1;
+    for (int bar = 0; bar < 2; ++bar)
+    {
+        for (int step : { 0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15 })
+        {
+            const int at = static_cast<int> ((t + step * sixteenth) * sampleRate);
+            pluck (di, at, a1, sixteenth * 0.95, true, 0.32f, random);
+            pluck (di, at, e2, sixteenth * 0.95, true, 0.22f, random);
+        }
+        t += 16 * sixteenth;
+    }
+    // Open power chord, let ring.
+    const int chord = static_cast<int> (t * sampleRate);
+    pluck (di, chord, bb1, 1.6, false, 0.3f, random);
+    pluck (di, chord, f2, 1.6, false, 0.22f, random);
+    pluck (di, chord, bb1 * 2.0, 1.6, false, 0.15f, random);
+    t += 1.7;
+    // Tremolo-picked single note.
+    for (int k = 0; k < 16; ++k)
+        pluck (di, static_cast<int> ((t + k * sixteenth * 0.5) * sampleRate), 110.0, sixteenth * 0.5, false, 0.2f, random);
+
+    juce::AudioBuffer<float> buffer (1, total);
+    for (int i = 0; i < total; ++i)
+        buffer.setSample (0, i, di[static_cast<size_t> (i)]);
+    return buffer;
+}
+
+/// A rough growled vowel: a jittery glottal buzz with breath noise through
+/// "ah" formants, broken into syllables, with an "s" at the end of each.
+juce::AudioBuffer<float> voice()
+{
+    const int total = static_cast<int> (sampleRate * 5.0);
+    juce::AudioBuffer<float> buffer (1, total);
+    juce::Random random (99);
+    septic::Biquad f1, f2, f3, sibilance;
+    f1.setBandPass (sampleRate, 730.0, 5.0);
+    f2.setBandPass (sampleRate, 1090.0, 6.0);
+    f3.setBandPass (sampleRate, 2440.0, 8.0);
+    sibilance.setHighPass (sampleRate, 5000.0, 0.7);
+    double phase = 0.0;
+    for (int i = 0; i < total; ++i)
+    {
+        const double t = i / sampleRate;
+        const double syllable = std::fmod (t, 0.8);
+        const bool voiced = syllable < 0.55 && t < 4.2;
+        const bool hiss = syllable >= 0.55 && syllable < 0.68 && t < 4.2;
+        const double f0 = 135.0 * (1.0 + 0.02 * (random.nextDouble() - 0.5)) * (1.0 - 0.08 * syllable);
+        phase += f0 / sampleRate;
+        phase -= std::floor (phase);
+        const double buzz = (phase < 0.6 ? phase / 0.6 : 1.0 - (phase - 0.6) / 0.4) - 0.5;
+        const double noise = random.nextDouble() * 2.0 - 1.0;
+        const double source = voiced ? buzz + 0.35 * noise : 0.0;
+        double y = 2.5 * f1.process (source) + 1.8 * f2.process (source) + 1.0 * f3.process (source);
+        y += hiss ? 0.25 * sibilance.process (noise) : sibilance.process (0.0) * 0.0;
+        const double envelope = voiced ? std::min (1.0, syllable / 0.03) * std::min (1.0, (0.55 - syllable) / 0.05) : 1.0;
+        buffer.setSample (0, i, static_cast<float> (y * envelope * 0.35));
+    }
+    return buffer;
+}
+
+// ------------------------------------------------------------ running
+
+juce::AudioBuffer<float> run (juce::AudioProcessor& processor, const juce::AudioBuffer<float>& input, double* realTimeFactor = nullptr)
+{
+    processor.setPlayConfigDetails (1, 2, sampleRate, blockSize);
+    processor.prepareToPlay (sampleRate, blockSize);
+    const int total = input.getNumSamples();
+    juce::AudioBuffer<float> output (2, total);
+    juce::AudioBuffer<float> block (2, blockSize);
+    juce::MidiBuffer midi;
+
+    const auto started = juce::Time::getHighResolutionTicks();
+    for (int start = 0; start < total; start += blockSize)
+    {
+        const int n = std::min (blockSize, total - start);
+        juce::AudioBuffer<float> view (block.getArrayOfWritePointers(), 2, n);
+        view.clear();
+        view.copyFrom (0, 0, input, 0, start, n);
+        processor.processBlock (view, midi);
+        output.copyFrom (0, start, view, 0, 0, n);
+        output.copyFrom (1, start, view, 1, 0, n);
+    }
+    const double seconds = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - started);
+    if (realTimeFactor != nullptr)
+        *realTimeFactor = (total / sampleRate) / std::max (seconds, 1.0e-9);
+    return output;
+}
+
+void setParameter (juce::AudioProcessorValueTreeState& state, const juce::String& id, float value)
+{
+    if (auto* parameter = state.getParameter (id))
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+}
+
+void writeWav (const juce::File& file, const juce::AudioBuffer<float>& buffer)
+{
+    file.deleteFile();
+    juce::WavAudioFormat format;
+    std::unique_ptr<juce::OutputStream> stream (file.createOutputStream().release());
+    if (stream == nullptr)
+        return;
+    const auto options = juce::AudioFormatWriterOptions {}
+                             .withSampleRate (sampleRate)
+                             .withNumChannels (buffer.getNumChannels())
+                             .withBitsPerSample (24);
+    if (auto writer = format.createWriterFor (stream, options))
+        writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples());
+}
+
+/// Energy that is not a harmonic of `fundamental`, relative to the total:
+/// aliasing (and noise) in dB.
+double inharmonicDb (const juce::AudioBuffer<float>& buffer, double fundamental, int start)
+{
+    constexpr int order = 15;
+    constexpr int size = 1 << order;
+    juce::dsp::FFT fft (order);
+    std::vector<float> data (static_cast<size_t> (size * 2), 0.0f);
+    for (int i = 0; i < size; ++i)
+    {
+        const double window = 0.5 - 0.5 * std::cos (2.0 * septic::pi * i / (size - 1));
+        data[static_cast<size_t> (i)] = static_cast<float> (buffer.getSample (0, start + i) * window);
+    }
+    fft.performFrequencyOnlyForwardTransform (data.data());
+    const double binHz = sampleRate / size;
+    double harmonic = 0.0, other = 0.0;
+    for (int bin = 2; bin < size / 2; ++bin)
+    {
+        const double f = bin * binHz;
+        const double power = static_cast<double> (data[static_cast<size_t> (bin)]) * data[static_cast<size_t> (bin)];
+        const double nearest = std::round (f / fundamental) * fundamental;
+        if (nearest > 0.0 && std::abs (f - nearest) <= 3.0 * binHz)
+            harmonic += power;
+        else if (f > 40.0)
+            other += power;
+    }
+    return 10.0 * std::log10 (std::max (other, 1.0e-30) / std::max (harmonic, 1.0e-30));
+}
+
+double estimatePitch (const juce::AudioBuffer<float>& buffer, int start, int length)
+{
+    int crossings = 0;
+    for (int i = start + 1; i < start + length; ++i)
+        if (buffer.getSample (0, i - 1) < 0.0f && buffer.getSample (0, i) >= 0.0f)
+            ++crossings;
+    return crossings * sampleRate / length;
+}
+
+/// Renders a plugin's editor offscreen, for the README and for checking
+/// layout without a host.
+void screenshot (juce::AudioProcessor& processor, const juce::File& file, float scale)
+{
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditorAndMakeActive());
+    editor->setSize (juce::roundToInt (editor->getWidth() * scale), juce::roundToInt (editor->getHeight() * scale));
+    const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+    file.deleteFile();
+    juce::FileOutputStream stream (file);
+    juce::PNGImageFormat().writeImageToStream (image, stream);
+    std::cout << "  wrote " << file.getFullPathName() << "\n";
+}
+
+// ------------------------------------------------------------ the checks
+
+void checkRig (const juce::File* renderFolder)
+{
+    std::cout << "\nSeptic Rig\n";
+    const auto di = guitarDI();
+    if (renderFolder != nullptr)
+        writeWav (renderFolder->getChildFile ("00 guitar DI.wav"), di);
+
+    RigProcessor rig;
+    const int presetCount = rig.presets.getNumFactoryPresets();
+    for (int p = 0; p < presetCount; ++p)
+    {
+        RigProcessor processor;
+        processor.presets.load (p);
+        const auto name = processor.presets.getFactoryPreset (p).name;
+        double speed = 0.0;
+        const auto out = run (processor, di, &speed);
+        const double riffDb = rmsDb (out, static_cast<int> (0.1 * sampleRate), static_cast<int> (1.4 * sampleRate));
+        const float peak = out.getMagnitude (0, out.getNumSamples());
+        check (finite (out), name + ": output is finite");
+        check (peak <= 1.0f, name + ": peak " + juce::String (septic::gainToDb (peak), 1) + " dBFS stays below full scale");
+        check (riffDb > -30.0 && riffDb < -6.0, name + ": riff level " + juce::String (riffDb, 1) + " dBFS RMS");
+        check (speed > 4.0, name + ": runs " + juce::String (speed, 1) + "x faster than real time");
+        if (renderFolder != nullptr)
+            writeWav (renderFolder->getChildFile ("rig " + juce::String (p + 1).paddedLeft ('0', 2) + " " + name + ".wav"), out);
+    }
+
+    {
+        // Defaults have no delay or reverb, so the gate's silence is real silence.
+        RigProcessor processor;
+        const auto out = run (processor, di);
+        const double tailDb = rmsDb (out, static_cast<int> (6.7 * sampleRate), static_cast<int> (0.6 * sampleRate));
+        check (tailDb < -80.0, "gate closes after the riff (" + juce::String (tailDb, 1) + " dBFS)");
+        std::cout << "  info  latency " << processor.getLatencySamples() << " samples\n";
+    }
+
+    for (int channel = 0; channel < 3; ++channel)
+    {
+        juce::AudioBuffer<float> sine (1, static_cast<int> (sampleRate * 1.5));
+        for (int i = 0; i < sine.getNumSamples(); ++i)
+            sine.setSample (0, i, static_cast<float> (0.3 * std::sin (2.0 * septic::pi * 2637.0 * i / sampleRate)));
+        for (bool cabOn : { false, true })
+        {
+            RigProcessor processor;
+            setParameter (processor.apvts, "channel", static_cast<float> (channel));
+            setParameter (processor.apvts, "gain", 10.0f);
+            setParameter (processor.apvts, "rotMode", 0.0f);
+            setParameter (processor.apvts, "gateOn", 0.0f);
+            setParameter (processor.apvts, "cabOn", cabOn ? 1.0f : 0.0f);
+            const auto out = run (processor, sine);
+            const double alias = inharmonicDb (out, 2637.0, static_cast<int> (0.4 * sampleRate));
+            const juce::String label = juce::StringArray { "Sludge", "Death", "Crust" }[channel] + (cabOn ? " + cab" : " raw");
+            check (alias < (cabOn ? -41.0 : -37.0), label + ": aliasing at full gain on a 2.6 kHz sine " + juce::String (alias, 1) + " dB");
+        }
+    }
+}
+
+void checkThroat (const juce::File* renderFolder)
+{
+    std::cout << "\nSeptic Throat\n";
+    const auto vox = voice();
+    if (renderFolder != nullptr)
+        writeWav (renderFolder->getChildFile ("00 vocal DI.wav"), vox);
+
+    {
+        septic::PitchShifter shifter;
+        shifter.prepare (sampleRate);
+        shifter.setSemitones (-12.0);
+        juce::AudioBuffer<float> out (1, static_cast<int> (sampleRate));
+        for (int i = 0; i < out.getNumSamples(); ++i)
+            out.setSample (0, i, static_cast<float> (shifter.process (std::sin (2.0 * septic::pi * 220.0 * i / sampleRate))));
+        const double pitch = estimatePitch (out, 4800, 38400);
+        check (std::abs (pitch - 110.0) < 4.0, "Gut voice shifts 220 Hz down an octave (" + juce::String (pitch, 1) + " Hz)");
+    }
+
+    ThroatProcessor throat;
+    for (int p = 0; p < throat.presets.getNumFactoryPresets(); ++p)
+    {
+        ThroatProcessor processor;
+        processor.presets.load (p);
+        const auto name = processor.presets.getFactoryPreset (p).name;
+        double speed = 0.0;
+        const auto out = run (processor, vox, &speed);
+        const double level = rmsDb (out, 0, static_cast<int> (4.2 * sampleRate));
+        const float peak = out.getMagnitude (0, out.getNumSamples());
+        check (finite (out), name + ": output is finite");
+        check (peak <= 1.0f, name + ": peak " + juce::String (septic::gainToDb (peak), 1) + " dBFS");
+        check (level > -32.0 && level < -6.0, name + ": level " + juce::String (level, 1) + " dBFS RMS");
+        check (speed > 4.0, name + ": runs " + juce::String (speed, 1) + "x faster than real time");
+        if (renderFolder != nullptr)
+            writeWav (renderFolder->getChildFile ("throat " + juce::String (p + 1).paddedLeft ('0', 2) + " " + name + ".wav"), out);
+    }
+}
+/// What a host does to a plugin, compressed: odd sample rates, odd and
+/// changing block sizes, every parameter automated at random, and the
+/// state saved and restored mid-stream.
+template <typename Processor>
+void torture (const juce::String& label)
+{
+    juce::Random random (31337);
+    bool allFinite = true;
+    float worstPeak = 0.0f;
+    for (double rate : { 44100.0, 48000.0, 88200.0, 96000.0, 192000.0 })
+    {
+        Processor processor;
+        processor.setPlayConfigDetails (1, 2, rate, 1024);
+        processor.prepareToPlay (rate, 1024);
+        juce::AudioBuffer<float> buffer (2, 1024);
+        juce::MidiBuffer midi;
+        auto& parameters = processor.getParameters();
+        for (int block = 0; block < 300; ++block)
+        {
+            const int n = 1 + random.nextInt (1024);
+            juce::AudioBuffer<float> view (buffer.getArrayOfWritePointers(), 2, n);
+            for (int i = 0; i < n; ++i)
+            {
+                const float x = 0.5f * (random.nextFloat() * 2.0f - 1.0f) * (block % 7 == 0 ? 0.0f : 1.0f);
+                view.setSample (0, i, x);
+                view.setSample (1, i, x);
+            }
+            if (block % 3 == 0)
+                for (int k = 0; k < 4; ++k)
+                    parameters[random.nextInt (parameters.size())]->setValueNotifyingHost (random.nextFloat());
+            processor.processBlock (view, midi);
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < n; ++i)
+                {
+                    const float y = view.getSample (c, i);
+                    allFinite = allFinite && std::isfinite (y);
+                    worstPeak = std::max (worstPeak, std::abs (y));
+                }
+        }
+    }
+    check (allFinite, label + ": survives random automation, block sizes 1-1024 and 44.1-192 kHz");
+    check (worstPeak <= 1.0f, label + ": never exceeds full scale under abuse (peak " + juce::String (worstPeak, 3) + ")");
+
+    // Save, change everything, restore: every parameter must come back.
+    Processor original;
+    for (auto* parameter : original.getParameters())
+        parameter->setValueNotifyingHost (random.nextFloat());
+    juce::MemoryBlock state;
+    original.getStateInformation (state);
+    Processor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    bool same = true;
+    for (int i = 0; i < original.getParameters().size(); ++i)
+    {
+        // Compare what the user sees: a switch at 0.84 and at 1.0 are both "on".
+        const auto saved = original.getParameters()[i]->getCurrentValueAsText();
+        const auto back = restored.getParameters()[i]->getCurrentValueAsText();
+        if (saved != back)
+        {
+            same = false;
+            std::cout << "        " << original.getParameters()[i]->getName (40) << ": saved " << saved << ", restored " << back << "\n";
+        }
+    }
+    check (same, label + ": every parameter survives a save and restore");
+}
+} // namespace
+
+int main (int argc, char* argv[])
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    std::unique_ptr<juce::File> renderFolder;
+    for (int i = 1; i < argc; ++i)
+    {
+        const juce::String argument (argv[i]);
+        if (argument == "--render" && i + 1 < argc)
+        {
+            renderFolder = std::make_unique<juce::File> (juce::File::getCurrentWorkingDirectory().getChildFile (argv[i + 1]));
+            renderFolder->createDirectory();
+        }
+        if (argument == "--screenshots" && i + 1 < argc)
+        {
+            const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile (argv[i + 1]);
+            folder.createDirectory();
+            RigProcessor rig;
+            rig.presets.load (0);
+            screenshot (rig, folder.getChildFile ("septic-rig.png"), 1.0f);
+            ThroatProcessor throat;
+            throat.presets.load (0);
+            screenshot (throat, folder.getChildFile ("septic-throat.png"), 1.0f);
+            return 0;
+        }
+    }
+
+    checkRig (renderFolder.get());
+    checkThroat (renderFolder.get());
+
+    std::cout << "\nHost abuse\n";
+    torture<RigProcessor> ("Septic Rig");
+    torture<ThroatProcessor> ("Septic Throat");
+
+    std::cout << "\n" << (failures == 0 ? "All checks passed." : juce::String (failures) + " check(s) failed.") << "\n";
+    return failures == 0 ? 0 : 1;
+}

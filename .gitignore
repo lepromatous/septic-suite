@@ -1,0 +1,15 @@
+# Build output
+build/
+build-*/
+dist/
+cmake-build-*/
+
+# Editors and OS
+.DS_Store
+.vscode/
+.idea/
+*.xcuserstate
+xcuserdata/
+
+# Renders from the test runner
+renders/
