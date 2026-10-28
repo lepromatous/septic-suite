@@ -80,6 +80,10 @@ for plugin in "Septic Rig" "Septic Throat"; do
     ditto "$(artefact "$plugin" Standalone app)" "$stage_app/$plugin.app"
 done
 
+# The walkthrough lives next to the standalone apps, and on the disk image.
+guide="docs/Septic-Suite-Walkthrough.pdf"
+cp "$guide" "$stage_app/Septic Suite Walkthrough.pdf"
+
 # ------------------------------------------------------------ sign
 
 if [ -n "$sign_app" ]; then
@@ -135,6 +139,7 @@ dmg_root="$work/dmg"
 mkdir -p "$dmg_root"
 cp "$package" "$dmg_root/"
 cp installer/ReadMe.txt "$dmg_root/Read Me.txt"
+cp "$guide" "$dmg_root/Septic Suite Walkthrough.pdf"
 cp "installer/Uninstall Septic Suite.command" "$dmg_root/"
 chmod +x "$dmg_root/Uninstall Septic Suite.command"
 
