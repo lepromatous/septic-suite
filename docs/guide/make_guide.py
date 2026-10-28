@@ -5,11 +5,16 @@ plugins rather than build them.
     python3 docs/guide/make_guide.py docs/Septic-Suite-Walkthrough.pdf docs/images
 
 Uses the Carlito font (metric-compatible with Calibri). On Linux it ships in
-fonts-crosextra-carlito; elsewhere, set FONTS below to wherever it lives.
+fonts-crosextra-carlito; on a Mac, download it from Google Fonts and point
+SEPTIC_FONTS at the folder holding the .ttf files. The version printed in the
+guide is read from CMakeLists.txt.
 """
 
+import os
 import random
+import re
 import sys
+from pathlib import Path
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
@@ -24,7 +29,11 @@ from reportlab.platypus import (BaseDocTemplate, CondPageBreak, Flowable, Frame,
 OUT = sys.argv[1]
 IMAGES = sys.argv[2]
 
-FONTS = "/usr/share/fonts/truetype/crosextra/"
+FONTS = os.path.join(os.environ.get("SEPTIC_FONTS", "/usr/share/fonts/truetype/crosextra"), "")
+VERSION = re.search(r"project\(SEPTIC_SUITE VERSION ([0-9.]+)",
+                    (Path(__file__).resolve().parents[2] / "CMakeLists.txt").read_text()).group(1)
+DMG = f"Septic-Suite-{VERSION}.dmg"
+GUIDE = "Septic Suite Walkthrough.pdf"
 pdfmetrics.registerFont(TTFont("Body", FONTS + "Carlito-Regular.ttf"))
 pdfmetrics.registerFont(TTFont("Body-Bold", FONTS + "Carlito-Bold.ttf"))
 pdfmetrics.registerFont(TTFont("Body-Italic", FONTS + "Carlito-Italic.ttf"))
@@ -245,7 +254,7 @@ def cover(c, doc):
     c.setFillColor(BONE)
     c.setFont("Body", 17)
     c.drawString(MARGIN, PAGE_H - 3.3 * inch, "Extreme-gain guitar and vocal processing")
-    c.drawString(MARGIN, PAGE_H - 3.3 * inch - 22, "for death metal, sludge and crust punk.")
+    c.drawString(MARGIN, PAGE_H - 3.3 * inch - 22, "for death metal, black metal, sludge and crust punk.")
 
     img_w = PAGE_W - 2 * MARGIN
     img_h = img_w * 720 / 1180
@@ -262,7 +271,7 @@ def cover(c, doc):
     c.drawString(MARGIN, 1.05 * inch, "Walkthrough and user guide")
     c.setFillColor(colors.HexColor("#8a8470"))
     c.setFont("Body", 11)
-    c.drawString(MARGIN, 0.8 * inch, "Septic Rig and Septic Throat  ·  Version 1.0  ·  For Logic Pro on macOS")
+    c.drawString(MARGIN, 0.8 * inch, f"Septic Rig and Septic Throat  ·  Version {VERSION}  ·  For Logic Pro on macOS")
     c.restoreState()
 
 
@@ -294,14 +303,14 @@ story = [NextPageTemplate("body"), PageBreak()]
 story += section("Start here", "What you've got")
 story.append(P(
     "Septic Suite is two effects plugins for recording and playing through Logic Pro on a Mac. "
-    "They are tuned for low-tuned guitars and extreme vocals: think death metal, sludge, doom and "
+    "They are tuned for low-tuned guitars and extreme vocals: think death metal, black metal, sludge, doom and "
     "crust punk.", "lead"))
 story.append(table([
     ["", "Septic Rig", "Septic Throat"],
     ["What it's for", "Guitar (bass works too)", "Vocals"],
     ["What's inside", "Noise gate, the Rot pedal, a three-channel amp, speaker cabinets, EQ, echo and reverb",
      "Clean-up filters, gate, compressor, de-esser, pitch-shifted voices, throat distortion, crusher, doubler, echo and reverb"],
-    ["Presets", "8", "6"],
+    ["Presets", "11", "6"],
     ["Works in", "Logic Pro and GarageBand (Audio Unit), other DAWs (VST3), or on its own (standalone app)",
      "Same"],
 ], [1.3 * inch, (W - 1.3 * inch) / 2, (W - 1.3 * inch) / 2]))
@@ -323,11 +332,11 @@ story.append(Callout("You'll need:", "a Mac running macOS 11 (Big Sur) or later,
 
 # 1. Installing.
 story += [PageBreak()]
-story += section("Section 1", "Installing", "Everything comes in one file: <b>Septic-Suite-1.0.0.dmg</b>. "
-                 "It holds the installer, a read-me, and an uninstaller.")
+story += section("Section 1", "Installing", f"Everything comes in one file: <b>{DMG}</b>. "
+                 "It holds the installer, this guide, a read-me, and an uninstaller.")
 story.append(Steps([
-    "Double-click <b>Septic-Suite-1.0.0.dmg</b>. A window opens showing <b>Install Septic Suite.pkg</b>, "
-    "<b>Read Me.txt</b> and <b>Uninstall Septic Suite.command</b>.",
+    f"Double-click <b>{DMG}</b>. A window opens showing <b>Install Septic Suite.pkg</b>, "
+    f"<b>{GUIDE}</b>, <b>Read Me.txt</b> and <b>Uninstall Septic Suite.command</b>.",
     "Double-click <b>Install Septic Suite.pkg</b> and click <b>Continue</b> through the introduction.",
     "Click <b>Customize</b> if you only want some of it. <b>Audio Units</b> is the part Logic Pro needs. "
     "<b>VST3</b> is for other DAWs such as Ableton Live or Reaper. <b>Standalone apps</b> lets you play "
@@ -355,6 +364,7 @@ story.append(table([
     ["Audio Units", "/Library/Audio/Plug-Ins/Components"],
     ["VST3", "/Library/Audio/Plug-Ins/VST3"],
     ["Standalone apps", "Applications › Septic Suite"],
+    ["This guide", f"Applications › Septic Suite › {GUIDE}"],
     ["Your saved presets", "~/Library/Application Support/Septic Suite (created the first time you save one)"],
 ], [1.8 * inch, W - 1.8 * inch]))
 story.append(Spacer(1, 10))
@@ -498,8 +508,8 @@ story.append(table([
     ["Cabinet", "Sound"],
     ["4x12 Cesspool", "Modern and tight, with an aggressive upper-mid edge. The default for death metal."],
     ["4x12 Bog", "Vintage and warmer, with a softer top. Great with Chainsaw and Crust."],
-    ["2x12 Gutter", "Open-backed and honky; cuts through in a crust mix."],
-    ["1x15 Tar Pit", "Deep and round, rolls off early. Doom and sludge."],
+    ["2x12 Gutter", "Open-backed, raw and mid-forward; cuts through in a crust or black metal mix."],
+    ["1x15 Tar Pit", "Deep and round with a softer top. Doom and sludge."],
     ["User IR", "Your own cabinet file. Click <b>LOAD IR</b> and choose a WAV or AIFF impulse response."],
 ], [1.2 * inch, W - 1.2 * inch]))
 story.append(Spacer(1, 4))
@@ -537,18 +547,22 @@ story.append(P("9  Levels", "h3"))
 story.append(P("<b>Input</b> trims what goes in (see 'Set your level' in Section 2). <b>Output</b> sets the volume "
                "that comes out (default −6 dB). A safety limiter stops the output from ever clipping."))
 
-story.append(CondPageBreak(3.4 * inch))
+story.append(CondPageBreak(4.8 * inch))
 story.append(P("Factory presets", "h2"))
 story.append(table([
     ["Preset", "Style", "Built from"],
     ["Morbid Dirge", "Old-school death metal", "Tight boost into Death, mids left in, 4x12 Cesspool"],
-    ["Stockholm Sewer", "Swedish death metal", "Chainsaw dimed into Crust at low gain, 4x12 Bog"],
+    ["Stockholm Sewer", "Swedish death metal", "Chainsaw dimed into Crust at low gain, 4x12 Cesspool"],
     ["Swamp Crawl", "Sludge", "Filth fuzz into a saggy Sludge channel, 1x15 Tar Pit, a little reverb"],
-    ["Slam Pit", "Slam, brutal and tech death", "Very tight lows, hard fast gate, Death channel"],
-    ["D-Beat Plague", "Crust punk, d-beat", "Filth into Crust, 2x12 Gutter, small room"],
+    ["Slam Pit", "Slam, brutal and tech death", "Very tight lows, hard fast gate, Death channel, 4x12 Bog"],
+    ["D-Beat Plague", "Crust punk, d-beat", "Filth into Crust, 4x12 Cesspool, small room"],
     ["Funeral Bell", "Funeral doom", "Sub octave, heavy sag, long dark echoes and a huge reverb"],
     ["Cavern Doom", "Death-doom", "Sludge channel, sub octave, wet room"],
     ["Rotting Crunch", "Lower-gain rhythm", "Crust channel with no pedal, for chords and crunch"],
+    ["Mass Grave", "Modern death metal", "Tight boost into Death, a heavy low end, 4x12 Bog"],
+    ["Frostbitten", "Second-wave black metal", "Thin, cold and saturated for tremolo picking, 4x12 Cesspool, "
+     "a wide reverb"],
+    ["Necro Hiss", "Raw black metal", "Filth fuzz into a cranked Crust channel, 2x12 Gutter, buzzing and lo-fi"],
 ], [1.25 * inch, 1.6 * inch, W - 2.85 * inch]))
 
 story.append(CondPageBreak(3.0 * inch))
@@ -566,6 +580,9 @@ recipes = [
      "<b>Tight</b> to 50–60 Hz. For more fuzz, raise the pedal's <b>Drive</b>."),
     ("Funeral doom with no bass player.", "<b>Funeral Bell</b>, <b>Sub</b> at 30–50%. Play slow single notes "
      "and power chords; the sub follows the lowest note."),
+    ("Cold, buzzing black metal.", "<b>Frostbitten</b> for tremolo riffs, <b>Necro Hiss</b> for a rawer, "
+     "rehearsal-tape sound. Keep <b>Bass</b> and <b>Depth</b> low; the thinness is the point. Raise the "
+     "<b>Sewer</b> mix for more atmosphere."),
     ("A cutting crust tone.", "<b>D-Beat Plague</b>. Mid 7, Gutter cab, Gain 7–8. Leave the low end leaner than you "
      "think, since bass and drums fill it."),
 ]
@@ -711,7 +728,7 @@ story.append(table([
     ["<font face='Courier'>./scripts/build-macos.sh</font>", "Builds both plugins for Apple silicon and Intel, runs the "
      "test suite, and copies the plugins into ~/Library/Audio/Plug-Ins on this Mac only."],
     ["<font face='Courier'>./scripts/make-installer.sh</font>", "Builds everything and produces "
-     "<b>dist/Septic-Suite-1.0.0.dmg</b>: the file to hand out."],
+     f"<b>dist/{DMG}</b>: the file to hand out. This guide goes inside it and into Applications › Septic Suite."],
 ], [2.5 * inch, W - 2.5 * inch]))
 story.append(P("Signing, so nobody sees a warning", "h2"))
 story.append(P(
