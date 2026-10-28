@@ -2,7 +2,7 @@
 
 # SEPTIC SUITE
 
-**Extreme-gain guitar and vocal processing for death metal, sludge and crust punk.**
+**Extreme-gain guitar and vocal processing for death metal, black metal, sludge and crust punk.**
 
 Two Audio Unit / VST3 plugins for Logic Pro and other hosts on macOS, built for very low tunings and very high gain.
 
@@ -37,7 +37,7 @@ Two Audio Unit / VST3 plugins for Logic Pro and other hosts on macOS, built for 
 | **Signal path** | Gate, Rot pedal, three-channel amp, cabinet, EQ, delay, reverb | Filters, gate, compressor, de-esser, pitch voices, throat distortion, crusher, doubler, echo, reverb |
 | **Formats** | AU, VST3, Standalone | AU, VST3, Standalone |
 | **I/O** | Mono or stereo in, stereo out | Mono or stereo in, stereo out |
-| **Factory presets** | 8 | 6 |
+| **Factory presets** | 11 | 6 |
 
 Both plugins share a preset system: factory presets show up in Logic's own preset menu, and
 your own presets save from the plugin's header into
@@ -97,13 +97,13 @@ voiced three ways:
 | Channel | Character | Stages |
 |---|---|---|
 | **Sludge** | Thick, loose and saggy, with a bias that blocks up on held chords: the fuzzy compression of a cranked bass-heavy stack | 4 |
-| **Death** | Tight, articulate, enormous gain, lows trimmed between stages so palm mutes stay punchy at drop-A | 5 |
+| **Death** | Tight, articulate, enormous gain, lows trimmed between stages so palm mutes stay punchy at drop-A. The default, voiced to sit where a modern high-gain amp sim sits before you touch a knob | 4 |
 | **Crust** | Raw, ragged and mid-forward, less compressed: a dimed British amp with the edges left on | 3 |
 
 | Control | Range | Notes |
 |---|---|---|
 | Gain | 0–10 | Preamp drive, about 44 dB of travel |
-| Bass / Mid / Treble | 0–10 | Tone stack. Mid's centre follows the channel (500 Hz / 750 Hz / 1 kHz) |
+| Bass / Mid / Treble | 0–10 | Tone stack. Mid's centre follows the channel (550 Hz / 430 Hz / 900 Hz) |
 | Presence | 0–10 | Upper-mid bite in the power amp |
 | Depth | 0–10 | Low resonance in the power amp |
 | Master | 0–10 | Power amp drive |
@@ -111,12 +111,14 @@ voiced three ways:
 
 ### Cabinets
 
+Each built-in cab is an impulse response, run through convolution like a user IR.
+
 | Cab | Voicing |
 |---|---|
-| **4x12 Cesspool** | Modern closed-back with Vintage-30-style speakers: tight low end, aggressive 2.5 kHz presence |
-| **4x12 Bog** | Vintage greenback-style: softer lows, a broad 1.4 kHz hump, darker top |
-| **2x12 Gutter** | Open-back: lean lows and a honky 800 Hz voice that cuts in a crust mix |
-| **1x15 Tar Pit** | A single 15: deep and round, rolls off early for doom and sludge |
+| **4x12 Cesspool** | Closed-back with British 60 W speakers: thumping 110 Hz, a dip at 1.5 kHz, a jagged 2–5 kHz presence region, then a cliff. The default |
+| **4x12 Bog** | Heavier-magnet 75 W speakers: deeper lows, scooped mids, a smoother top. Big modern death metal |
+| **2x12 Gutter** | Open-back: lean lows and raw upper mids that cut in a crust or black metal mix |
+| **1x15 Tar Pit** | A sealed 15: huge, round lows and a top end that is gone by 6 kHz, for doom and sludge |
 | **User IR** | Load any WAV or AIFF cabinet impulse response with **LOAD IR** |
 
 **Mic** moves from off-axis (−, darker) to on-axis (+, brighter). **Low Cut** and **High Cut**
@@ -143,6 +145,9 @@ finish the job.
 | **Funeral Bell** | Funeral doom: sub octave, huge sag, long dark echoes |
 | **Cavern Doom** | Cavernous death-doom: Sludge channel, sub octave, wet room |
 | **Rotting Crunch** | Lower gain, for rhythm crunch and crust chords |
+| **Mass Grave** | Modern death metal wall: tight boost, heavy low end, the deep 4x12 |
+| **Frostbitten** | Second-wave black metal: thin, cold and saturated, for tremolo picking |
+| **Necro Hiss** | Raw necro black metal: fuzz into a cranked amp, buzzing and lo-fi |
 
 ## Septic Throat: vocals
 
@@ -283,7 +288,7 @@ script still produces a working, unsigned installer.
 attaches one to a GitHub Release when you push a version tag:
 
 ```bash
-git tag v1.0.0 && git push origin v1.0.0
+git tag v2.0.0 && git push origin v2.0.0
 ```
 
 ## How it works
@@ -293,8 +298,10 @@ stage and the power amp) runs at 8x the host sample rate behind polyphase half-b
 At extreme gain, aliasing is what turns a high-gain tone harsh and fizzy. The vocal
 distortion runs at 2x.
 
-**The amp.** Each preamp stage is a coupling high-pass, gain, an asymmetric triode transfer
-curve and a Miller-capacitance low-pass. Grid conduction clips the positive swing early while
+**The amp.** Each preamp stage is a coupling high-pass, a partly bypassed cathode (a low shelf
+that gives the stage less gain in the lows, which is what keeps modern high gain tight), gain,
+an asymmetric triode transfer curve and a Miller-capacitance low-pass. A bright cap across the
+gain pot adds treble at low gain settings and fades out as the pot opens. Grid conduction clips the positive swing early while
 the negative swing runs on toward cutoff, and every stage inverts, so even and odd harmonics
 build up the way they do in a tube preamp. Each stage tracks its own grid-current envelope and
 shifts its bias: that gives held chords their bloom, and in the Sludge channel the farty
@@ -302,13 +309,23 @@ blocking distortion. The tone stack sits between preamp and power amp. Presence 
 inside the power amp, before it clips, as negative feedback would. A supply-sag envelope pulls
 the power-amp drive down under load.
 
-**Cabinets** are cascades of filters fitted to close-miked cabinet responses: the low
-resonance, the cone's upper-mid peaks and notches, and the steep fall above 5 kHz. User IRs run
-through zero-latency partitioned convolution.
+**Cabinets** are impulse responses generated when the plugin starts, at the session's sample
+rate. Each begins with the broad shape of a close-miked cab (the low resonance, the presence
+peaks, the steep fall above 5 kHz) and adds what makes a real IR sound real and a filter
+cascade sound synthetic: dozens of narrow cone-breakup peaks and notches through the upper
+mids, and comb ripple from reflections inside the cabinet. The response is made minimum phase,
+like a close mic, and runs through zero-latency partitioned convolution, as user IRs do.
+Switching cabs crossfades.
 
-**Voices** in Septic Throat use a two-head granular pitch shifter with raised-cosine
-crossfades. On a voice an octave down it drags the formants low with the pitch, which is what
-makes a guttural sound like it came out of a pit rather than a cartoon.
+**Voices** in Septic Throat use a time-domain pitch shifter in the WSOLA family: one read head
+sweeps a delay line at the pitch ratio, and when it runs out of room it jumps to the nearby
+offset whose waveform best matches what it is playing, then crossfades. Splicing in phase is
+what keeps the shifted voice from warbling. On a voice an octave down it drags the formants
+low with the pitch, which is what makes a guttural sound like it came out of a pit rather than
+a cartoon.
+
+**Fry** is two soft, asymmetric clipping stages: the first fed a mid-pushed voice so the rasp
+lives at 1–3 kHz, the second adding density after a roll-off, then a de-emphasis above 4 kHz.
 
 **Real-time safety.** No allocation, locks or file access on the audio thread. Parameters are
 read through pre-resolved atomics. Gains and mixes are smoothed per sample. Filters run in
@@ -328,13 +345,24 @@ every push:
 | Riff level across Rig presets | −12 to −16 dBFS RMS |
 | Gate silence after the riff (defaults) | below −200 dBFS |
 | Inharmonic energy (aliasing) at full gain on a 2.6 kHz sine, with cab | −43 dB |
-| Gut voice pitch: 220 Hz in | 111 Hz out |
+| Gut voice pitch: 220 Hz in | 110 Hz out |
+| Built-in cabs: mids level-matched, 9 kHz at least 20 dB down | pass |
 | Random automation, block sizes 1–1024, 44.1–192 kHz | stable |
 | Save and restore of every parameter | identical |
 | CPU, one core of a cloud Linux VM | Rig 7–11x real time, Throat about 50x |
 
 `SepticTests --render <folder>` writes every factory preset to WAV for listening, and
 `--screenshots <folder>` renders both interfaces to PNG.
+
+### Listening tests and A/B comparisons
+
+`Tools/` holds what was used to voice 2.0: `SepticRender` (built alongside the tests) runs a
+WAV through either plugin, built straight from the source tree, or through any installed
+Audio Unit or VST3, so the same DI can be compared against a commercial amp sim.
+`make_test_di.py` builds drop-tuned death, black, sludge and crust riffs and a vocal take from
+the clean guitar and vocal recordings that ship with Logic Pro, and `analyze.py` compares
+renders: levels, crest factor, a loudness-matched third-octave spectrum against a reference,
+and spectrograms. See [Tools/README.md](Tools/README.md).
 
 ![Measured spectra](docs/images/rig-spectra.png)
 
@@ -351,6 +379,7 @@ Source/
   Throat/       Septic Throat processor and editor
   Common/       Shared look and feel, widgets, parameter helpers, preset manager
 Tests/          Offline test runner: checks, renders and screenshots
+Tools/          Offline renderer, test-DI builder and analysis for listening tests
 installer/      Installer layout, welcome and finish pages, post-install hook, uninstaller
 scripts/        build-macos.sh and make-installer.sh
 docs/images/    Screenshots and measurements

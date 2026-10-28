@@ -19,6 +19,7 @@ RigProcessor::RigProcessor()
       presets (apvts, factoryPresets(), "Rig"),
       read (apvts)
 {
+    startTimerHz (20);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout RigProcessor::createLayout()
@@ -80,47 +81,64 @@ std::vector<septic::FactoryPreset> RigProcessor::factoryPresets()
     // 2 Chainsaw, 3 Filth. Channels: 0 Sludge, 1 Death, 2 Crust. Cabs: 0
     // Cesspool, 1 Bog, 2 Gutter, 3 Tar Pit.
     return {
-        { "Morbid Dirge", "Old-school death metal: boosted Death channel, mids left in.",
+        { "Morbid Dirge", "Old-school death metal: boosted Death channel, mids left in to cut.",
           { { "rotMode", 1 }, { "rotDrive", 1.0f }, { "rotLevel", 8.0f }, { "tight", 100.0f },
-            { "channel", 1 }, { "gain", 7.0f }, { "bass", 5.5f }, { "mid", 5.5f }, { "treble", 6.0f }, { "presence", 5.5f },
-            { "cab", 0 }, { "eqThump", 2.0f }, { "eqMud", -2.5f } } },
+            { "channel", 1 }, { "gain", 7.0f }, { "bass", 5.5f }, { "mid", 6.0f }, { "treble", 6.0f }, { "presence", 5.0f },
+            { "cab", 0 }, { "eqThump", 1.5f }, { "eqMud", -2.0f } } },
 
         { "Stockholm Sewer", "The Swedish chainsaw: every pedal knob dimed into a crunchy amp.",
-          { { "rotMode", 2 }, { "rotDrive", 8.0f }, { "rotTone", 6.5f }, { "rotLevel", 2.0f }, { "tight", 60.0f },
-            { "channel", 2 }, { "gain", 4.0f }, { "bass", 6.0f }, { "mid", 6.0f }, { "treble", 5.5f }, { "presence", 5.0f },
-            { "cab", 1 }, { "eqMud", -2.0f }, { "eqBite", 1.5f } } },
+          { { "rotMode", 2 }, { "rotDrive", 8.5f }, { "rotTone", 6.0f }, { "rotLevel", 0.0f }, { "tight", 70.0f },
+            { "channel", 2 }, { "gain", 4.5f }, { "bass", 5.5f }, { "mid", 5.0f }, { "treble", 5.5f }, { "presence", 5.0f },
+            { "cab", 0 }, { "eqMud", -2.0f }, { "eqBite", 1.0f } } },
 
         { "Swamp Crawl", "Sludge: a fat, saggy amp pushed by a starved fuzz into a 15.",
-          { { "rotMode", 3 }, { "rotDrive", 5.5f }, { "rotTone", 4.0f }, { "rotLevel", 0.0f }, { "tight", 35.0f },
-            { "channel", 0 }, { "gain", 7.0f }, { "bass", 6.0f }, { "mid", 6.0f }, { "treble", 5.5f }, { "presence", 5.0f },
-            { "depth", 6.0f }, { "sag", 7.0f }, { "cab", 3 }, { "eqThump", 1.5f }, { "eqBite", 1.5f },
-            { "reverbOn", 1 }, { "reverbMix", 0.12f } } },
+          { { "rotMode", 3 }, { "rotDrive", 5.0f }, { "rotTone", 7.0f }, { "rotLevel", 0.0f }, { "tight", 60.0f },
+            { "channel", 0 }, { "gain", 6.5f }, { "bass", 5.0f }, { "mid", 6.0f }, { "treble", 6.5f }, { "presence", 6.5f },
+            { "depth", 5.0f }, { "sag", 7.0f }, { "cab", 3 }, { "mic", 0.3f }, { "eqThump", 1.0f }, { "eqMud", -1.5f },
+            { "eqBite", 2.0f }, { "reverbOn", 1 }, { "reverbMix", 0.1f } } },
 
         { "Slam Pit", "Brutal slam and tech death: very tight lows, hard gate, scooped a touch.",
-          { { "rotMode", 1 }, { "rotDrive", 0.0f }, { "rotLevel", 10.0f }, { "tight", 150.0f },
-            { "channel", 1 }, { "gain", 8.5f }, { "bass", 6.0f }, { "mid", 4.0f }, { "treble", 6.5f }, { "presence", 7.0f },
-            { "gateThreshold", -50.0f }, { "gateRelease", 25.0f }, { "cab", 0 }, { "mic", 0.25f },
-            { "eqThump", 3.0f }, { "eqMud", -4.0f }, { "eqBite", 2.0f } } },
+          { { "rotMode", 1 }, { "rotDrive", 0.0f }, { "rotLevel", 10.0f }, { "tight", 140.0f },
+            { "channel", 1 }, { "gain", 8.0f }, { "bass", 6.0f }, { "mid", 4.5f }, { "treble", 5.5f }, { "presence", 5.5f },
+            { "depth", 6.0f }, { "gateThreshold", -50.0f }, { "gateRelease", 25.0f }, { "cab", 1 },
+            { "eqThump", 2.5f }, { "eqMud", -3.0f }, { "eqBite", 1.0f } } },
 
         { "D-Beat Plague", "Crust punk: raw, ragged, mid-forward and nasty.",
-          { { "rotMode", 3 }, { "rotDrive", 4.0f }, { "rotTone", 6.0f }, { "rotLevel", 3.0f }, { "tight", 80.0f },
-            { "channel", 2 }, { "gain", 7.5f }, { "bass", 5.0f }, { "mid", 7.0f }, { "treble", 6.5f },
-            { "cab", 2 }, { "eqGut", 2.0f }, { "reverbOn", 1 }, { "reverbSize", 0.3f }, { "reverbMix", 0.1f } } },
+          { { "rotMode", 3 }, { "rotDrive", 3.5f }, { "rotTone", 8.0f }, { "rotLevel", 2.0f }, { "tight", 60.0f },
+            { "channel", 2 }, { "gain", 7.0f }, { "bass", 6.5f }, { "mid", 4.5f }, { "treble", 7.0f }, { "presence", 6.5f },
+            { "depth", 6.5f }, { "cab", 0 }, { "eqMud", -2.0f }, { "eqBite", 4.0f }, { "reverbOn", 1 }, { "reverbSize", 0.3f }, { "reverbMix", 0.08f } } },
 
         { "Funeral Bell", "Funeral doom: sub octave under a huge saggy amp, long dark echoes.",
-          { { "rotMode", 1 }, { "rotDrive", 2.0f }, { "rotLevel", 4.0f }, { "tight", 40.0f }, { "sub", 0.35f },
-            { "channel", 0 }, { "gain", 6.0f }, { "bass", 5.5f }, { "mid", 5.5f }, { "treble", 5.5f }, { "presence", 5.0f }, { "sag", 6.0f },
-            { "cab", 3 }, { "delayOn", 1 }, { "delayTime", 640.0f }, { "delayFeedback", 0.45f }, { "delayMix", 0.22f },
-            { "reverbOn", 1 }, { "reverbSize", 0.85f }, { "reverbPreDelay", 60.0f }, { "reverbMix", 0.3f } } },
+          { { "rotMode", 1 }, { "rotDrive", 2.0f }, { "rotLevel", 4.0f }, { "tight", 55.0f }, { "sub", 0.25f },
+            { "channel", 0 }, { "gain", 6.0f }, { "bass", 5.0f }, { "mid", 5.5f }, { "treble", 6.0f }, { "presence", 6.0f }, { "sag", 6.0f },
+            { "cab", 3 }, { "delayOn", 1 }, { "delayTime", 640.0f }, { "delayFeedback", 0.45f }, { "delayMix", 0.2f },
+            { "reverbOn", 1 }, { "reverbSize", 0.85f }, { "reverbPreDelay", 60.0f }, { "reverbMix", 0.28f } } },
 
-        { "Cavern Doom", "Cavernous death-doom: Sludge channel, sub octave, wet room.",
-          { { "rotMode", 1 }, { "rotDrive", 1.0f }, { "rotLevel", 6.0f }, { "tight", 70.0f }, { "sub", 0.2f },
-            { "channel", 0 }, { "gain", 8.0f }, { "bass", 6.0f }, { "mid", 5.0f }, { "depth", 6.5f },
-            { "cab", 0 }, { "reverbOn", 1 }, { "reverbSize", 0.75f }, { "reverbMix", 0.22f } } },
+        { "Cavern Doom", "Cavernous death-doom: Sludge channel, a touch of sub, wet room.",
+          { { "rotMode", 1 }, { "rotDrive", 1.0f }, { "rotLevel", 6.0f }, { "tight", 70.0f }, { "sub", 0.15f },
+            { "channel", 0 }, { "gain", 7.5f }, { "bass", 6.0f }, { "mid", 5.0f }, { "depth", 6.5f },
+            { "cab", 1 }, { "reverbOn", 1 }, { "reverbSize", 0.75f }, { "reverbMix", 0.2f } } },
 
         { "Rotting Crunch", "Lower gain: rhythm crunch and crust chords.",
-          { { "rotMode", 0 }, { "channel", 2 }, { "gain", 4.0f }, { "bass", 5.0f }, { "mid", 6.0f }, { "treble", 6.0f },
-            { "cab", 1 } } },
+          { { "rotMode", 0 }, { "channel", 2 }, { "gain", 4.0f }, { "bass", 6.0f }, { "mid", 4.5f }, { "treble", 6.0f },
+            { "depth", 6.0f }, { "cab", 1 } } },
+
+        { "Mass Grave", "Modern death metal wall: tight boost, a heavy low end and a 4x12 with deep lows.",
+          { { "rotMode", 1 }, { "rotDrive", 0.5f }, { "rotLevel", 9.0f }, { "tight", 110.0f },
+            { "channel", 1 }, { "gain", 7.5f }, { "bass", 6.5f }, { "mid", 5.0f }, { "treble", 5.5f }, { "presence", 5.0f },
+            { "depth", 7.0f }, { "cab", 1 }, { "eqThump", 2.5f }, { "eqMud", -2.5f } } },
+
+        { "Frostbitten", "Second-wave black metal: thin, cold and saturated, for tremolo picking.",
+          { { "rotMode", 1 }, { "rotDrive", 3.0f }, { "rotTone", 6.5f }, { "rotLevel", 6.0f }, { "tight", 140.0f },
+            { "channel", 1 }, { "gain", 8.5f }, { "bass", 4.0f }, { "mid", 4.5f }, { "treble", 6.5f }, { "presence", 6.5f },
+            { "depth", 3.5f }, { "cab", 0 }, { "mic", 0.4f }, { "eqMud", -2.0f }, { "eqGut", -2.0f }, { "eqBite", 1.5f },
+            { "reverbOn", 1 }, { "reverbSize", 0.8f }, { "reverbPreDelay", 30.0f }, { "reverbMix", 0.18f } } },
+
+        { "Necro Hiss", "Raw necro black metal: fuzz into a cranked amp, buzzing and lo-fi.",
+          { { "rotMode", 3 }, { "rotDrive", 6.0f }, { "rotTone", 7.5f }, { "rotLevel", 0.0f }, { "tight", 160.0f },
+            { "channel", 2 }, { "gain", 8.0f }, { "bass", 4.0f }, { "mid", 3.5f }, { "treble", 7.0f }, { "presence", 6.5f },
+            { "depth", 3.0f }, { "cab", 2 }, { "mic", 0.5f }, { "eqMud", -2.0f }, { "eqGut", -3.0f }, { "eqFizz", 2.0f },
+            { "reverbOn", 1 }, { "reverbSize", 0.6f }, { "reverbMix", 0.12f } } },
     };
 }
 
@@ -159,11 +177,19 @@ void RigProcessor::prepareToPlay (double newSampleRate, int maximumBlockSize)
     subOctave.prepare (oversampledRate);
     rot.prepare (oversampledRate);
     amp.prepare (oversampledRate);
-    cab.prepare (sampleRate);
     eq.prepare (sampleRate);
     delay.prepare (sampleRate);
 
+    // Generate every built-in cab at this rate, and load the current one
+    // before preparing so it is there from the first sample.
+    const juce::ScopedLock lock (cabLock);
+    for (int model = 0; model < septic::CabImpulse::modelCount; ++model)
+        cabImpulses[static_cast<size_t> (model)] = septic::CabImpulse::generate (static_cast<septic::CabImpulse::Model> (model), sampleRate);
+    loadedCab = -1;
+    loadBuiltInCab (std::min (read.index ("cab"), septic::CabImpulse::modelCount - 1));
+    builtInCab.prepare ({ sampleRate, static_cast<juce::uint32> (maxBlock), 1 });
     userCab.prepare ({ sampleRate, static_cast<juce::uint32> (maxBlock), 1 });
+    lastMic = lastCabLowCut = lastCabHighCut = -9.0f;
     reverb.setSampleRate (sampleRate);
     reverb.reset();
     reverbPreDelay.prepare (static_cast<int> (sampleRate * 0.25));
@@ -208,9 +234,25 @@ void RigProcessor::updateDSP()
     s.sag = read.get ("sag");
     amp.setSettings (s);
 
-    const int cabIndex = read.index ("cab");
-    cab.setParameters (static_cast<septic::CabSim::Model> (std::min (cabIndex, 3)), read.get ("mic"),
-                       read.get ("cabLowCut"), read.get ("cabHighCut"));
+    wantedCab.store (std::min (read.index ("cab"), septic::CabImpulse::modelCount - 1));
+    const float mic = read.get ("mic");
+    if (! juce::approximatelyEqual (mic, lastMic))
+    {
+        // Towards the cap: brighter and more aggressive. Towards the edge:
+        // darker, rounder, more low mids.
+        cabMicShelf.setHighShelf (sampleRate, 2600.0, mic * 5.0, 0.6);
+        cabMicPeak.setPeak (sampleRate, 450.0, 0.8, -mic * 2.0);
+        lastMic = mic;
+    }
+    const float lowCutHz = read.get ("cabLowCut"), highCutHz = read.get ("cabHighCut");
+    if (! juce::approximatelyEqual (lowCutHz, lastCabLowCut) || ! juce::approximatelyEqual (highCutHz, lastCabHighCut))
+    {
+        cabLowCut.setHighPass (sampleRate, lowCutHz, 0.65);
+        cabHighCut.setLowPass (sampleRate, highCutHz, 0.6);
+        cabHighCut2.setLowPass (sampleRate, highCutHz * 1.2, 0.6);
+        lastCabLowCut = lowCutHz;
+        lastCabHighCut = highCutHz;
+    }
 
     eq.setGains (read.get ("eqThump"), read.get ("eqMud"), read.get ("eqGut"), read.get ("eqBite"), read.get ("eqFizz"));
     delay.setParameters (read.get ("delayTime"), read.get ("delayFeedback"), read.get ("delayMix"));
@@ -290,17 +332,19 @@ void RigProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     }
 
     // Post-amp: gate again (the amp's own sustain), cab, EQ.
-    if (cabOn && useUserIR)
+    for (int i = 0; i < n; ++i)
+        m[i] *= gateGains[static_cast<size_t> (i)];
+    if (cabOn)
     {
         juce::dsp::AudioBlock<float> block (mono);
         auto sub = block.getSubsetChannelBlock (0, 1).getSubBlock (0, static_cast<size_t> (n));
-        userCab.process (juce::dsp::ProcessContextReplacing<float> (sub));
+        (useUserIR ? userCab : builtInCab).process (juce::dsp::ProcessContextReplacing<float> (sub));
     }
     for (int i = 0; i < n; ++i)
     {
-        double x = m[i] * gateGains[static_cast<size_t> (i)];
-        if (cabOn && ! useUserIR)
-            x = cab.process (x);
+        double x = m[i];
+        if (cabOn)
+            x = cabHighCut2.process (cabHighCut.process (cabLowCut.process (cabMicShelf.process (cabMicPeak.process (x)))));
         m[i] = static_cast<float> (eq.process (x));
     }
 
@@ -355,6 +399,26 @@ void RigProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     for (int c = 2; c < outputs; ++c)
         buffer.clear (c, 0, n);
     outputLevel.store (std::max (outputLevel.load(), outPeak));
+}
+
+void RigProcessor::loadBuiltInCab (int model)
+{
+    if (model == loadedCab || cabImpulses[static_cast<size_t> (model)].empty())
+        return;
+    const auto& ir = cabImpulses[static_cast<size_t> (model)];
+    juce::AudioBuffer<float> buffer (1, static_cast<int> (ir.size()));
+    buffer.copyFrom (0, 0, ir.data(), static_cast<int> (ir.size()));
+    builtInCab.loadImpulseResponse (std::move (buffer), sampleRate, juce::dsp::Convolution::Stereo::no,
+                                    juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
+    loadedCab = model;
+}
+
+void RigProcessor::timerCallback()
+{
+    // Cab changes are loaded here, off the audio thread; the convolution
+    // crossfades to the new response.
+    const juce::ScopedLock lock (cabLock);
+    loadBuiltInCab (wantedCab.load());
 }
 
 bool RigProcessor::loadImpulseResponse (const juce::File& file)
