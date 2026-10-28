@@ -7,25 +7,34 @@
 // The vocal signal path of Septic Throat.
 namespace septic
 {
-/// Granular pitch shifter: two read heads sweep a delay line at a rate set
-/// by the pitch ratio, crossfaded with a raised cosine. On a voice an octave
-/// down it smears the formants low too, which is exactly the "thing from the
-/// pit" guttural it's here for.
+/// Time-domain pitch shifter in the WSOLA family. One read head sweeps a
+/// delay line at the pitch ratio; when it runs out of room it jumps back
+/// by about one grain, but to the offset (within a pitch period or so)
+/// whose waveform best matches what it is playing now, and crossfades
+/// there. Splicing in phase is what keeps a shifted voice from warbling
+/// and flanging the way a plain two-head granular shifter does.
 class PitchShifter
 {
 public:
-    void prepare (double fs, double windowMs = 46.0)
+    void prepare (double fs, double /*unused*/ = 0.0)
     {
         sampleRate = fs;
-        window = windowMs * 0.001 * fs;
-        line.prepare (static_cast<int> (window * 2.0 + 8.0));
+        compare = static_cast<int> (0.010 * fs);
+        search = static_cast<int> (0.013 * fs);
+        fadeLength = static_cast<int> (0.014 * fs);
+        minDelay = compare + search + 4.0;
+        maxDelay = minDelay + 0.045 * fs;
+        jump = 0.030 * fs;
+        line.prepare (static_cast<int> (maxDelay + jump + search + 8));
         reset();
     }
 
     void reset()
     {
         line.reset();
-        phase = 0.0;
+        delay = (minDelay + maxDelay) * 0.5;
+        nextDelay = delay;
+        fade = -1;
     }
 
     void setSemitones (double semitones) { ratio = std::pow (2.0, semitones / 12.0); }
@@ -33,19 +42,66 @@ public:
     double process (double x)
     {
         line.push (static_cast<float> (x));
-        phase += (1.0 - ratio) / window;
-        phase -= std::floor (phase);
-        const double second = phase + 0.5 - std::floor (phase + 0.5);
-        const double a = line.read (1.0 + phase * window);
-        const double b = line.read (1.0 + second * window);
-        const double ga = std::sin (pi * phase);
-        const double gb = std::sin (pi * second);
-        return a * ga * ga + b * gb * gb;
+        const double drift = 1.0 - ratio;
+        delay += drift;
+
+        double y = line.read (delay);
+        if (fade >= 0)
+        {
+            nextDelay += drift;
+            const double t = static_cast<double> (fade) / fadeLength;
+            const double w = 0.5 - 0.5 * std::cos (pi * t);
+            y = y * (1.0 - w) + line.read (nextDelay) * w;
+            if (++fade >= fadeLength)
+            {
+                delay = nextDelay;
+                fade = -1;
+            }
+        }
+        else if (delay > maxDelay || delay < minDelay)
+        {
+            startSplice (delay > maxDelay ? delay - jump : delay + jump, drift);
+        }
+        return y;
     }
 
 private:
+    /// Picks the splice point near `target` whose next few milliseconds
+    /// correlate best with the current head's.
+    void startSplice (double target, double drift)
+    {
+        // The current head will read about these samples next.
+        const double fadeTravel = drift * fadeLength;
+        double best = -1.0e30;
+        double bestDelay = target;
+        for (int offset = -search; offset <= search; offset += 2)
+        {
+            const double candidate = target + offset;
+            if (candidate - compare < 2.0 || candidate + fadeTravel > maxDelay + jump)
+                continue;
+            double dot = 0.0, energy = 1.0e-9;
+            for (int n = 0; n < compare; n += 2)
+            {
+                const double a = line.read (delay - n);
+                const double b = line.read (candidate - n);
+                dot += a * b;
+                energy += b * b;
+            }
+            const double score = dot / std::sqrt (energy);
+            if (score > best)
+            {
+                best = score;
+                bestDelay = candidate;
+            }
+        }
+        nextDelay = bestDelay;
+        fade = 0;
+    }
+
     DelayLine line;
-    double sampleRate = 48000.0, window = 2000.0, phase = 0.0, ratio = 1.0;
+    double sampleRate = 48000.0, ratio = 1.0;
+    double delay = 0.0, nextDelay = 0.0, minDelay = 0.0, maxDelay = 0.0, jump = 0.0;
+    int compare = 480, search = 600, fadeLength = 600, fade = -1;
 };
 
 /// Feed-forward compressor with a smooth knee. One knob: more crush means
@@ -132,42 +188,55 @@ private:
     Smoothed gainSmooth;
 };
 
-/// Throat distortion: emphasises the 1-4 kHz rasp, clips it asymmetrically
-/// like a shredded vocal fold, then rounds off the fizz. Runs at 2x.
+/// Throat distortion: two soft, asymmetric clipping stages like a
+/// shredded vocal fold. The first is fed a mid-pushed signal so the rasp
+/// lives at 1-3 kHz; the second, after a roll-off, adds density without
+/// fizz. The output is de-emphasised above 4 kHz and given back some chest.
+/// Runs at 2x.
 class FryDistortion
 {
 public:
     void prepare (double fs)
     {
         sampleRate = fs;
-        lowCut.setHighPass (fs, 160.0, 0.7);
-        rasp.setPeak (fs, 2600.0, 0.8, 7.0);
-        smooth.setLowPass (fs, 7500.0, 0.6);
-        smooth2.setLowPass (fs, 9000.0, 0.6);
+        lowCut.setHighPass (fs, 140.0, 0.7);
+        rasp.setPeak (fs, 1700.0, 0.8, 6.0);
+        between.setLowPass (fs, 9000.0, 0.6);
+        chest.setPeak (fs, 800.0, 0.9, 2.5);
+        deFizz.setHighShelf (fs, 4200.0, -6.0, 0.6);
+        smooth.setLowPass (fs, 9500.0, 0.6);
         reset();
     }
 
-    void reset() { lowCut.reset(); rasp.reset(); smooth.reset(); smooth2.reset(); }
+    void reset()
+    {
+        for (auto* f : { &lowCut, &rasp, &between, &chest, &deFizz, &smooth })
+            f->reset();
+    }
 
     void setAmount (double amount)
     {
-        drive = dbToGain (6.0 + amount * 34.0);
+        drive = dbToGain (4.0 + amount * 30.0);
         wet = std::min (1.0, amount * 1.6);
+        // Hold the level roughly steady as drive goes up.
+        makeUp = 0.55 / (1.0 + 0.75 * amount);
     }
 
     double process (double x)
     {
         if (wet <= 0.0)
             return x;
-        const double u = rasp.process (lowCut.process (x)) * drive;
-        const double clipped = std::tanh (u + 0.25) - std::tanh (0.25);
-        const double y = smooth2.process (smooth.process (clipped)) * 0.35;
+        double u = rasp.process (lowCut.process (x)) * drive;
+        u = std::tanh (u + 0.2) - std::tanh (0.2);
+        u = between.process (u) * 2.5;
+        u = u / (1.0 + std::abs (u)) + 0.08 * u * u / (1.0 + u * u);
+        const double y = smooth.process (deFizz.process (chest.process (u))) * makeUp;
         return x * (1.0 - wet) + y * wet;
     }
 
 private:
-    double sampleRate = 96000.0, drive = 1.0, wet = 0.0;
-    Biquad lowCut, rasp, smooth, smooth2;
+    double sampleRate = 96000.0, drive = 1.0, wet = 0.0, makeUp = 1.0;
+    Biquad lowCut, rasp, between, chest, deFizz, smooth;
 };
 
 /// Sample-rate and bit-depth reduction, for blown-out crust and

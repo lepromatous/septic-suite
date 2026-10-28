@@ -305,6 +305,37 @@ void checkRig (const juce::File* renderFolder)
     }
 }
 
+/// The generated cabinets: finite, level-matched where the guitar lives,
+/// and falling away above 6 kHz the way a real speaker does.
+void checkCabs()
+{
+    for (int model = 0; model < septic::CabImpulse::modelCount; ++model)
+    {
+        const auto ir = septic::CabImpulse::generate (static_cast<septic::CabImpulse::Model> (model), sampleRate);
+        bool ok = ! ir.empty();
+        for (auto s : ir)
+            ok = ok && std::isfinite (s);
+        auto magnitudeDb = [&ir] (double f)
+        {
+            double re = 0.0, im = 0.0;
+            for (size_t n = 0; n < ir.size(); ++n)
+            {
+                re += ir[n] * std::cos (2.0 * septic::pi * f * static_cast<double> (n) / sampleRate);
+                im -= ir[n] * std::sin (2.0 * septic::pi * f * static_cast<double> (n) / sampleRate);
+            }
+            return 10.0 * std::log10 (re * re + im * im + 1.0e-30);
+        };
+        double mid = 0.0;
+        for (double f : { 200.0, 400.0, 800.0, 1600.0 })
+            mid += magnitudeDb (f) / 4.0;
+        const double top = magnitudeDb (9000.0);
+        const juce::String label = "cab " + juce::String (model + 1);
+        check (ok, label + ": impulse response is finite");
+        check (std::abs (mid) < 6.0, label + ": mids at " + juce::String (mid, 1) + " dB");
+        check (top < mid - 20.0, label + ": 9 kHz sits " + juce::String (mid - top, 1) + " dB below the mids");
+    }
+}
+
 void checkThroat (const juce::File* renderFolder)
 {
     std::cout << "\nSeptic Throat\n";
@@ -435,6 +466,7 @@ int main (int argc, char* argv[])
     }
 
     checkRig (renderFolder.get());
+    checkCabs();
     checkThroat (renderFolder.get());
 
     std::cout << "\nHost abuse\n";

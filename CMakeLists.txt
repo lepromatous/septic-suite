@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(SEPTIC_SUITE VERSION 1.0.0 LANGUAGES C CXX)
+project(SEPTIC_SUITE VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -137,4 +137,30 @@ if(SEPTIC_BUILD_TESTS)
         JucePlugin_IsMidiEffect=0)
     enable_testing()
     add_test(NAME dsp COMMAND SepticTests --check)
+
+    # Offline renderer for listening tests and A/B comparisons against other
+    # plugins (see Tools/README.md).
+    juce_add_console_app(SepticRender PRODUCT_NAME "Septic Render")
+    target_sources(SepticRender PRIVATE
+        Tools/RenderHost.cpp
+        Source/Rig/RigProcessor.cpp
+        Source/Rig/RigEditor.cpp
+        Source/Throat/ThroatProcessor.cpp
+        Source/Throat/ThroatEditor.cpp)
+    target_link_libraries(SepticRender PRIVATE
+        septic_shared
+        juce::juce_audio_utils
+        juce::juce_dsp
+        juce::juce_recommended_config_flags)
+    target_compile_definitions(SepticRender PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_PLUGINHOST_AU=1
+        JUCE_PLUGINHOST_VST3=1
+        SEPTIC_TESTS=1
+        JucePlugin_Name="Septic Render"
+        JucePlugin_IsSynth=0
+        JucePlugin_WantsMidiInput=0
+        JucePlugin_ProducesMidiOutput=0
+        JucePlugin_IsMidiEffect=0)
 endif()
