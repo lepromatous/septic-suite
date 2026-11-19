@@ -42,6 +42,7 @@ FetchContent_Declare(
     eigen
     URL https://gitlab.com/libeigen/eigen/-/archive/bc3b39870ecb690a623a3f49149a358b95c5781d/eigen-bc3b39870ecb690a623a3f49149a358b95c5781d.tar.gz
     URL_HASH SHA256=5f6557d1aca6e959a4b955c55f2935261fd30de59c0c79e35bc6d5cbe1de22d1
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR not-a-cmake-project)
 FetchContent_MakeAvailable(nam_core eigen)
 
@@ -79,7 +80,21 @@ target_sources(septic_shared INTERFACE
     Source/Common/SepticLookAndFeel.cpp
     Source/Common/SepticWidgets.cpp
     Source/Common/PresetManager.cpp
-    Source/Capture/CaptureSlot.cpp)
+    Source/Capture/CaptureSlot.cpp
+    Source/Tone3000/Tone3000Api.cpp
+    Source/Tone3000/LoopbackReceiver.cpp)
+
+# TONE3000's publishable key identifies this app in sign-in flows. It is
+# designed to ship inside apps (the secret key never does).
+set(SEPTIC_T3K_CLIENT_ID "t3k_pub_aL-AGJnnpQcuHVHfRPjXDI2C54V2eBjs" CACHE STRING "TONE3000 publishable key")
+target_compile_definitions(septic_shared INTERFACE SEPTIC_T3K_CLIENT_ID="${SEPTIC_T3K_CLIENT_ID}")
+
+# Official TONE3000 logo assets, used unaltered as their brand rules require.
+juce_add_binary_data(septic_assets SOURCES
+    Resources/Tone3000/TONE3000-logo.png
+    Resources/Tone3000/T3K-logo.png)
+set_target_properties(septic_assets PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(septic_shared INTERFACE septic_assets)
 
 function(septic_configure target)
     target_link_libraries(${target}
@@ -168,6 +183,7 @@ if(SEPTIC_BUILD_TESTS)
     target_compile_definitions(SepticTests PRIVATE
         JUCE_WEB_BROWSER=0
         SEPTIC_TESTS=1
+        JUCE_MODAL_LOOPS_PERMITTED=1
         SEPTIC_NAM_EXAMPLES="${nam_core_SOURCE_DIR}/example_models"
         JucePlugin_Name="Septic Tests"
         JucePlugin_IsSynth=0

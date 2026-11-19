@@ -10,6 +10,8 @@
 #include "Rig/RigProcessor.h"
 #include "Throat/ThroatProcessor.h"
 #include "Capture/CaptureSlot.h"
+#include "Tone3000/LoopbackReceiver.h"
+#include "Tone3000/Tone3000Api.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -412,6 +414,143 @@ void checkCaptures()
     }
 }
 
+void checkTone3000()
+{
+    std::cout << "\nTONE3000\n";
+    using namespace septic::t3k;
+
+    // RFC 7636, appendix B.
+    check (Pkce::challengeFor ("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+           "PKCE challenge matches the RFC 7636 test vector");
+    const auto pkce = Pkce::generate();
+    check (pkce.verifier.length() >= 43 && pkce.verifier.length() <= 128 && ! pkce.verifier.containsAnyOf ("+/="),
+           "PKCE verifier is URL-safe and " + juce::String (pkce.verifier.length()) + " characters");
+
+    const auto page = parseTonePage (juce::JSON::parse (R"({
+        "data": [{
+            "id": 4242, "title": " 5150 Block Letter - Drop A ", "description": "Tight. Very tight.",
+            "gear": "amp-cab", "format": "nam", "license": "cc-by",
+            "user": { "id": 7, "username": "gravedigger", "display_name": null, "is_verified": false,
+                      "avatar_url": "https://example.com/a.png", "url": "https://www.tone3000.com/gravedigger" },
+            "images": ["https://example.com/t.jpg"], "makes": [{ "id": 1, "name": "Peavey 5150" }],
+            "tags": [{ "id": 2, "name": "high-gain" }], "sizes": ["standard", "feather"],
+            "downloads_count": 1200, "favorites_count": 99, "models_count": 3, "is_favorite": true,
+            "url": "https://www.tone3000.com/tones/5150-4242"
+        }],
+        "page": 1, "page_size": 24, "total": 30, "total_pages": 2 })"));
+    check (page.tones.size() == 1 && page.hasMore(), "a page of tones parses, with more to load");
+    const auto& tone = page.tones.getReference (0);
+    check (tone.title == "5150 Block Letter - Drop A" && tone.creator.shownName() == "gravedigger" && tone.makes[0] == "Peavey 5150"
+               && tone.tags[0] == "high-gain" && tone.isFavorite && tone.downloads == 1200,
+           "tone fields, creator (falling back to username), makes and tags come through");
+    check (gearLabel (tone.gear) == "Amp + Cab" && formatLabel (tone.format) == "NAM" && licenseLabel (tone.license) == "CC BY",
+           "gear, format and licence read the way TONE3000 shows them");
+    check (destinationFor (tone) == Destination::ampCapture, "an amp + cab tone goes to the amp's Capture channel");
+    Tone pedal = tone;
+    pedal.gear = "pedal";
+    Tone ir = tone;
+    ir.format = "ir";
+    ir.gear = "cab";
+    check (destinationFor (pedal) == Destination::pedalCapture && destinationFor (ir) == Destination::cabinetIR,
+           "pedal tones go to the Rot pedal's Capture mode, IRs to the cab");
+
+    const auto models = parseModels (juce::JSON::parse (R"({ "data": [
+        { "id": 11, "tone_id": 4242, "name": "Gain 7", "size": "standard", "model_url": "https://www.tone3000.com/api/v1/models/11/download", "architecture_version": "1" } ] })"));
+    check (models.size() == 1 && models[0].name == "Gain 7" && models[0].url.contains ("/models/11"), "models parse with their download URL");
+
+    SearchQuery query;
+    query.text = "death metal";
+    query.gears = "amp_amp-cab";
+    check (query.toQueryString() == "query=death%20metal&page=1&page_size=24&sort=best-match&gears=amp_amp-cab",
+           "a search becomes " + query.toQueryString());
+    check (styleShortcuts().size() >= 10, juce::String (styleShortcuts().size()) + " style shortcuts for death metal, sludge and crust");
+
+    const auto url = authorizeUrl ("pub_test", pkce, "state123", "select_tone", "amp_amp-cab").toString (true);
+    check (url.contains ("prompt=select_tone") && url.contains ("code_challenge_method=S256") && url.contains ("preview=true")
+               && url.contains ("redirect_uri=http%3A%2F%2F127.0.0.1%3A47823%2Fcallback"),
+           "the browse URL asks for tone selection with audio previews and returns to the plugin");
+
+    const auto parsed = LoopbackReceiver::parseRequestLine ("GET /callback?code=abc%2B1&state=xyz&tone_id=4242 HTTP/1.1");
+    check (parsed["code"] == "abc+1" && parsed["state"] == "xyz" && parsed["tone_id"] == "4242", "the redirect's code, state and tone ID are read");
+
+    // A real round trip through the loopback listener.
+    LoopbackReceiver receiver;
+    juce::StringPairArray received;
+    bool done = false;
+    const bool listening = receiver.start (loopbackPort, [&] (const juce::StringPairArray& p) { received = p; done = true; }, 20);
+    check (listening, "listens on 127.0.0.1:" + juce::String (loopbackPort));
+    if (listening)
+    {
+        juce::String reply;
+        std::thread browser ([&reply] {
+            juce::Thread::sleep (100);
+            if (auto stream = juce::URL ("http://127.0.0.1:" + juce::String (loopbackPort) + "/callback?code=round&state=trip&tone_id=7")
+                                  .createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress).withConnectionTimeoutMs (5000)))
+                reply = stream->readEntireStreamAsString();
+        });
+        for (int i = 0; i < 100 && ! done; ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        browser.join();
+        check (done && received["code"] == "round" && received["tone_id"] == "7", "a browser redirect reaches the plugin");
+        check (reply.contains ("Septic Rig") && reply.contains ("Powered by TONE3000"), "the browser is told it can go back to Septic Rig");
+    }
+}
+
+void checkCaptureChannel()
+{
+    std::cout << "\nCapture channel\n";
+    const juce::File model = juce::File (SEPTIC_NAM_EXAMPLES).getChildFile ("wavenet_a1_standard.nam");
+    const auto di = guitarDI();
+    for (double rate : { 48000.0, 44100.0 })
+    {
+        RigProcessor processor;
+        setParameter (processor.apvts, "channel", static_cast<float> (RigProcessor::captureChannel));
+        processor.setPlayConfigDetails (1, 2, rate, blockSize);
+        processor.prepareToPlay (rate, blockSize);
+        RigProcessor::SlotSource source;
+        source.title = "Example capture";
+        source.creator = "sdatkinson";
+        juce::String error;
+        check (processor.loadSlot (RigProcessor::Slot::amp, model, source, error), "loads a capture into the amp" + (error.isNotEmpty() ? " (" + error + ")" : juce::String()));
+
+        juce::AudioBuffer<float> out (2, di.getNumSamples());
+        juce::AudioBuffer<float> block (2, blockSize);
+        juce::MidiBuffer midi;
+        for (int start = 0; start < di.getNumSamples(); start += blockSize)
+        {
+            const int n = std::min (blockSize, di.getNumSamples() - start);
+            juce::AudioBuffer<float> view (block.getArrayOfWritePointers(), 2, n);
+            view.clear();
+            view.copyFrom (0, 0, di, 0, start, n);
+            processor.processBlock (view, midi);
+            out.copyFrom (0, start, view, 0, 0, n);
+            out.copyFrom (1, start, view, 1, 0, n);
+        }
+        const double level = rmsDb (out, static_cast<int> (0.1 * rate), static_cast<int> (1.4 * rate));
+        check (finite (out) && level > -40.0 && level < -3.0,
+               "riff through the capture at " + juce::String (rate / 1000.0, 1) + " kHz: " + juce::String (level, 1) + " dBFS RMS");
+
+        // The session remembers what was loaded, and brings it back.
+        juce::MemoryBlock state;
+        processor.getStateInformation (state);
+        RigProcessor restored;
+        restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+        const auto back = restored.getSource (RigProcessor::Slot::amp);
+        check (back.title == "Example capture" && back.creator == "sdatkinson" && back.path == model.getFullPathName(),
+               "a saved session restores the capture and its credit");
+    }
+
+    {
+        RigProcessor processor;
+        setParameter (processor.apvts, "rotMode", static_cast<float> (RigProcessor::captureRotMode));
+        juce::String error;
+        check (processor.loadSlot (RigProcessor::Slot::pedal, juce::File (SEPTIC_NAM_EXAMPLES).getChildFile ("lstm.nam"), {}, error),
+               "loads a capture into the Rot pedal");
+        const auto out = run (processor, di);
+        check (finite (out) && rmsDb (out, 4800, 48000) > -40.0, "the riff plays through a captured pedal into the Death channel");
+    }
+}
+
 /// What a host does to a plugin, compressed: odd sample rates, odd and
 /// changing block sizes, every parameter automated at random, and the
 /// state saved and restored mid-stream.
@@ -509,6 +648,8 @@ int main (int argc, char* argv[])
     checkThroat (renderFolder.get());
 
     checkCaptures();
+    checkTone3000();
+    checkCaptureChannel();
 
     std::cout << "\nHost abuse\n";
     torture<RigProcessor> ("Septic Rig");
