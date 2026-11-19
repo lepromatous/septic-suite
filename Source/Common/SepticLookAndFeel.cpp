@@ -237,8 +237,13 @@ void SepticLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b
 void SepticLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool, bool)
 {
     g.setColour (button.getToggleState() ? colours::background : colours::bone);
-    g.setFont (getTextButtonFont (button, button.getHeight()));
-    g.drawFittedText (button.getButtonText(), button.getLocalBounds().reduced (3, 0), juce::Justification::centred, 1, 0.6f);
+    // Shrink to fit rather than squash or truncate (five pedal modes in a row).
+    auto font = getTextButtonFont (button, button.getHeight());
+    const auto available = static_cast<float> (button.getWidth() - 8);
+    while (font.getHeight() > 9.0f && juce::GlyphArrangement::getStringWidth (font, button.getButtonText()) > available)
+        font = font.withHeight (font.getHeight() - 0.5f);
+    g.setFont (font);
+    g.drawFittedText (button.getButtonText(), button.getLocalBounds().reduced (3, 0), juce::Justification::centred, 1, 0.85f);
 }
 
 juce::Font SepticLookAndFeel::getTextButtonFont (juce::TextButton&, int buttonHeight)

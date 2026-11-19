@@ -26,6 +26,15 @@ Knob::Knob (APVTS& state, const juce::String& parameterID, const juce::String& l
     slider.setTitle (label);
 }
 
+void Knob::setLabel (const juce::String& label)
+{
+    if (name == label.toUpperCase())
+        return;
+    name = label.toUpperCase();
+    slider.setTitle (label);
+    repaint();
+}
+
 void Knob::paint (juce::Graphics& g)
 {
     g.setColour (colours::bone);

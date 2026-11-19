@@ -299,7 +299,8 @@ story.append(P(
 story.append(table([
     ["", "Septic Rig", "Septic Throat"],
     ["What it's for", "Guitar (bass works too)", "Vocals"],
-    ["What's inside", "Noise gate, the Rot pedal, a three-channel amp, speaker cabinets, EQ, echo and reverb",
+    ["What's inside", "Noise gate, the Rot pedal, a three-channel amp, real amp and pedal captures from TONE3000, "
+     "speaker cabinets, EQ, echo and reverb",
      "Clean-up filters, gate, compressor, de-esser, pitch-shifted voices, throat distortion, crusher, doubler, echo and reverb"],
     ["Presets", "8", "6"],
     ["Works in", "Logic Pro and GarageBand (Audio Unit), other DAWs (VST3), or on its own (standalone app)",
@@ -310,7 +311,7 @@ story.append(P("In this guide", "h2"))
 toc = [
     ("1", "Installing", "Getting the plugins onto your Mac"),
     ("2", "Setting up Logic Pro", "A track, the plugin, presets and levels"),
-    ("3", "Septic Rig", "A tour of every control, and recipes for each style"),
+    ("3", "Septic Rig", "A tour of every control, recipes for each style, and captures from TONE3000"),
     ("4", "Septic Throat", "A tour of every control, and recipes for growls, squeals and shouts"),
     ("5", "Troubleshooting", "When something doesn't show up or doesn't sound right"),
     ("6", "Quick reference", "Every control on one page per plugin"),
@@ -323,10 +324,10 @@ story.append(Callout("You'll need:", "a Mac running macOS 11 (Big Sur) or later,
 
 # 1. Installing.
 story += [PageBreak()]
-story += section("Section 1", "Installing", "Everything comes in one file: <b>Septic-Suite-1.0.0.dmg</b>. "
+story += section("Section 1", "Installing", "Everything comes in one file: <b>Septic-Suite-1.1.0.dmg</b>. "
                  "It holds the installer, a read-me, and an uninstaller.")
 story.append(Steps([
-    "Double-click <b>Septic-Suite-1.0.0.dmg</b>. A window opens showing <b>Install Septic Suite.pkg</b>, "
+    "Double-click <b>Septic-Suite-1.1.0.dmg</b>. A window opens showing <b>Install Septic Suite.pkg</b>, "
     "<b>Read Me.txt</b> and <b>Uninstall Septic Suite.command</b>.",
     "Double-click <b>Install Septic Suite.pkg</b> and click <b>Continue</b> through the introduction.",
     "Click <b>Customize</b> if you only want some of it. <b>Audio Units</b> is the part Logic Pro needs. "
@@ -451,7 +452,7 @@ story.append(table([
      "45 ms"],
 ], [0.9 * inch, W - 1.7 * inch, 0.8 * inch]))
 story.append(P("3  Rot (the pedal)", "h3"))
-story.append(P("The pedal in front of the amp. Choose a mode with the four buttons:"))
+story.append(P("The pedal in front of the amp. Choose a mode with the five buttons:"))
 story.append(table([
     ["Mode", "Sound", "Use it for"],
     ["Off", "No pedal. (Tight and Sub still work.)", "Amp alone"],
@@ -460,6 +461,8 @@ story.append(table([
     ["Chainsaw", "The Swedish death metal sound: a buzzsaw pedal with every knob on full. Best into the <b>Crust</b> "
      "channel with amp Gain around 3–5.", "Entombed- and Dismember-style tones, HM-2 worship"],
     ["Filth", "A starved, sputtering fuzz that spits and gates itself as notes die.", "Sludge, crust, d-beat"],
+    ["Capture", "A real pedal, captured: load one from TONE3000 or a .nam file (see 'Captures and TONE3000').",
+     "A real HM-2, Rat, Tube Screamer..."],
 ], [0.85 * inch, W - 2.75 * inch, 1.9 * inch]))
 story.append(Spacer(1, 4))
 story.append(table([
@@ -480,6 +483,8 @@ story.append(table([
     ["Death", "Tight and articulate with enormous gain. Palm mutes stay punchy even in drop A. Death metal, slam, "
      "grind."],
     ["Crust", "Raw, ragged and mid-forward, with the edges left on. Crust, d-beat, punk, and the Chainsaw pedal."],
+    ["Capture", "A real amp, captured with Neural Amp Modeler. Load one from TONE3000 or a .nam file "
+     "(see 'Captures and TONE3000')."],
 ], [0.9 * inch, W - 0.9 * inch]))
 story.append(Spacer(1, 4))
 story.append(table([
@@ -500,7 +505,8 @@ story.append(table([
     ["4x12 Bog", "Vintage and warmer, with a softer top. Great with Chainsaw and Crust."],
     ["2x12 Gutter", "Open-backed and honky; cuts through in a crust mix."],
     ["1x15 Tar Pit", "Deep and round, rolls off early. Doom and sludge."],
-    ["User IR", "Your own cabinet file. Click <b>LOAD IR</b> and choose a WAV or AIFF impulse response."],
+    ["User IR", "A cabinet impulse response: from TONE3000 (<b>TONE3000</b> on the Cab card) or a WAV or AIFF file "
+     "(<b>FILE...</b>). Loading one switches the Cab to it."],
 ], [1.2 * inch, W - 1.2 * inch]))
 story.append(Spacer(1, 4))
 story.append(table([
@@ -574,6 +580,74 @@ for title, text in recipes:
 story.append(Spacer(1, 6))
 story.append(Callout("Low tunings in one sentence:", "cut lows <i>before</i> the distortion (Tight), not just after it "
                      "(EQ). Distortion turns low-end mud into more mud; it can't turn it back.", RUST))
+
+# 3b. Captures and TONE3000.
+story += [PageBreak()]
+story += section("Section 3, continued", "Captures and TONE3000",
+                 "Besides its own channels, Septic Rig plays Neural Amp Modeler (NAM) captures: models of real amps "
+                 "and pedals made by players who own them. Thousands are free on TONE3000, and you can search and load "
+                 "them without leaving the plugin.")
+cap_markers = {1: (384, 46), 2: (352, 222), 3: (850, 222), 4: (162, 520)}
+story.append(Annotated(f"{IMAGES}/septic-rig-captures.png", (1180, 720), cap_markers))
+story.append(P("A captured HM-2 in the Rot slot and a captured 5150 in the amp.", "caption"))
+story.append(table([
+    ["#", "What", "What it does"],
+    ["1", "Find tones on TONE3000", "Opens the TONE3000 browser. Always there."],
+    ["2", "Rot pedal card", "Shows in <b>CAPTURE</b> mode: the pedal capture that's loaded, who made it, and buttons to change it."],
+    ["3", "Amp card", "Shows on the <b>CAPTURE</b> channel. Same idea, for an amp or a full rig (amp and cab)."],
+    ["4", "Cab card", "The impulse response used by the User IR cabinet."],
+], [0.35 * inch, 1.6 * inch, W - 1.95 * inch], first_bold=False))
+story.append(Spacer(1, 4))
+story.append(KeepTogether([P("The first time: sign in", "h2"), Steps([
+    "Click <b>FIND TONES ON TONE3000</b> at the top of Septic Rig, then <b>CONTINUE</b>.",
+    "Your web browser opens TONE3000. Sign in, or make a free account.",
+    "TONE3000 shows its catalog. Either pick a tone right there (it loads into Septic Rig by itself), or just "
+    "close the tab and go back to the plugin: you're signed in, and it stays signed in.",
+]), Spacer(1, 4), Callout("Browser didn't come back?", "In the plugin click <b>Cancel</b>, then <b>CONTINUE</b> and "
+                     "<b>Use a code instead</b>. Type the code it shows on the TONE3000 page that opens.", RUST)]))
+
+story.append(Spacer(1, 10))
+story.append(P("Finding a tone", "h2"))
+story.append(Annotated(f"{IMAGES}/tone3000-search.png", (1180, 720),
+                       {1: (400, 94), 2: (100, 160), 3: (210, 216), 4: (870, 216), 5: (200, 300), 6: (1054, 94)}))
+story.append(P("The TONE3000 browser inside Septic Rig.", "caption"))
+story.append(table([
+    ["#", "What", "How to use it"],
+    ["1", "Search", "Type an amp, a pedal, a band or a sound and press Return."],
+    ["2", "Style shortcuts", "One click searches for a style: Death Metal, HM-2 / Swedish, Sludge &amp; Doom, Doom, "
+     "Crust &amp; D-Beat, Grind, Black Metal, 5150 / 6505, Rectifier, Orange, Marshall, Bass."],
+    ["3", "Gear", "All, Amps &amp; Rigs, Pedals or Cab IRs. Opening the browser from a card picks the right one."],
+    ["4", "Lists", "Your Favorites, Downloaded and Created tones, plus what's Trending and the Latest uploads."],
+    ["5", "A tone", "Click it to see its details, its models and who made it."],
+    ["6", "Browse TONE3000", "Opens the full site in your browser, with audio previews. Pick a tone there and it loads "
+     "into Septic Rig by itself."],
+], [0.35 * inch, 1.3 * inch, W - 1.65 * inch], first_bold=False))
+story.append(Spacer(1, 6))
+story.append(P("Loading it", "h2"))
+story.append(Steps([
+    "On a tone's page, pick a <b>MODEL</b> if there's more than one (creators often capture several gain settings).",
+    "Click <b>LOAD INTO AMP</b> (or PEDAL, or CAB). It downloads and switches that part of the Rig to it. "
+    "A full-rig capture turns the Rig's own cab off, since it already includes one.",
+    "Click <b>CLOSE</b> and play. The card on the faceplate shows what's loaded and who made it.",
+]))
+
+story.append(CondPageBreak(2.5 * inch))
+story.append(P("Playing a capture", "h2"))
+story.append(table([
+    ["Knob (amp on Capture)", "What it does now"],
+    ["Drive", "Pushes the capture harder or softer (±15 dB in front of it). 5 is as it was captured."],
+    ["Bass, Mid, Treble, Presence", "Shape the tone after the capture."],
+    ["Level", "The capture's volume. Captures are matched in loudness on load, so switching doesn't jump."],
+], [1.9 * inch, W - 1.9 * inch]))
+story.append(Spacer(1, 6))
+story.append(Callout("Your own files:", "<b>FILE...</b> on any card loads a .nam capture or a WAV/AIFF IR from your "
+                     "Mac. Captures bought or downloaded elsewhere work the same way.", BILE))
+story.append(Spacer(1, 6))
+story.append(Callout("Moving a project to another Mac:", "the card says the file is missing. Click the card and "
+                     "<b>LOAD</b> to download it again.", BILE))
+story.append(Spacer(1, 6))
+story.append(Callout("Credit where it's due:", "every tone on TONE3000 is made and shared by a player, under the "
+                     "licence shown on its page. Powered by TONE3000: www.tone3000.com.", RUST))
 
 # 4. Throat.
 story += [PageBreak()]
@@ -659,6 +733,14 @@ faq = [
     ("Noise or hum between riffs.",
      "Raise the gate's <b>Threshold</b> (toward −45 dB). Single-coil pickups and nearby screens and lights hum more; "
      "humbuckers and distance help."),
+    ("TONE3000 says it's busy, or search stops working.",
+     "TONE3000 limits how often one account can search. Wait a minute, or click <b>BROWSE TONE3000</b> to search "
+     "on the website instead: picking a tone there still loads it straight into the plugin."),
+    ("A tone has no picture.",
+     "Some pictures are in a format the plugin can't show. The tone still loads and plays normally."),
+    ("A capture sounds much too quiet, loud or fizzy.",
+     "Check the Cab: a <b>full rig</b> (Amp + Cab) capture wants the Rig's Cab <b>off</b>; an <b>amp</b> capture "
+     "wants it <b>on</b>. Loading from the browser sets this for you, loading from a file doesn't."),
     ("My saved preset is gone.",
      "Presets are saved per Mac user, in ~/Library/Application Support/Septic Suite. They don't sync between Macs; "
      "copy that folder across to share them."),
@@ -672,10 +754,10 @@ story += section("Section 6", "Quick reference: Septic Rig")
 story.append(table([
     ["Panel", "Control", "Range", "Default"],
     ["Gate", "Threshold / Release", "−96 to −20 dB / 5–500 ms", "−58 dB / 45 ms"],
-    ["Rot", "Mode", "Off, Tight, Chainsaw, Filth", "Tight"],
+    ["Rot", "Mode", "Off, Tight, Chainsaw, Filth, Capture", "Tight"],
     ["", "Drive / Tone / Level", "0–10 / 0–10 / ±12 dB", "1.5 / 5 / +6 dB"],
     ["", "Tight / Sub", "20–400 Hz / 0–100%", "90 Hz / 0%"],
-    ["Amp", "Channel", "Sludge, Death, Crust", "Death"],
+    ["Amp", "Channel", "Sludge, Death, Crust, Capture", "Death"],
     ["", "Gain, Bass, Mid, Treble", "0–10", "7, 5.5, 5, 6"],
     ["", "Presence, Depth, Master, Sag", "0–10", "5.5, 5, 5, 4"],
     ["Cab", "Cabinet", "Cesspool 4x12, Bog 4x12, Gutter 2x12, Tar Pit 1x15, User IR", "Cesspool"],
@@ -711,7 +793,7 @@ story.append(table([
     ["<font face='Courier'>./scripts/build-macos.sh</font>", "Builds both plugins for Apple silicon and Intel, runs the "
      "test suite, and copies the plugins into ~/Library/Audio/Plug-Ins on this Mac only."],
     ["<font face='Courier'>./scripts/make-installer.sh</font>", "Builds everything and produces "
-     "<b>dist/Septic-Suite-1.0.0.dmg</b>: the file to hand out."],
+     "<b>dist/Septic-Suite-1.1.0.dmg</b>: the file to hand out."],
 ], [2.5 * inch, W - 2.5 * inch]))
 story.append(P("Signing, so nobody sees a warning", "h2"))
 story.append(P(

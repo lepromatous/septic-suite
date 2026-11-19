@@ -18,6 +18,7 @@ Two Audio Unit / VST3 plugins for Logic Pro and other hosts on macOS, built for 
 
 - [The plugins](#the-plugins)
 - [Septic Rig: guitar](#septic-rig-guitar)
+- [Captures and TONE3000](#captures-and-tone3000)
 - [Septic Throat: vocals](#septic-throat-vocals)
 - [Installing](#installing)
 - [Using it in Logic Pro](#using-it-in-logic-pro)
@@ -34,7 +35,7 @@ Two Audio Unit / VST3 plugins for Logic Pro and other hosts on macOS, built for 
 | | Septic Rig | Septic Throat |
 |---|---|---|
 | **For** | Guitar (and bass) | Vocals |
-| **Signal path** | Gate, Rot pedal, three-channel amp, cabinet, EQ, delay, reverb | Filters, gate, compressor, de-esser, pitch voices, throat distortion, crusher, doubler, echo, reverb |
+| **Signal path** | Gate, Rot pedal, three-channel amp, NAM captures, cabinet, EQ, delay, reverb | Filters, gate, compressor, de-esser, pitch voices, throat distortion, crusher, doubler, echo, reverb |
 | **Formats** | AU, VST3, Standalone | AU, VST3, Standalone |
 | **I/O** | Mono or stereo in, stereo out | Mono or stereo in, stereo out |
 | **Factory presets** | 8 | 6 |
@@ -48,9 +49,9 @@ your own presets save from the plugin's header into
 ```mermaid
 flowchart LR
     IN([Guitar]) --> GATE[Gate]
-    GATE --> ROT["Rot pedal<br/>Tight · Chainsaw · Filth<br/>+ Sub octave"]
-    ROT --> AMP["Amp<br/>Sludge · Death · Crust"]
-    AMP --> CAB["Cab<br/>4 built-in + your IRs"]
+    GATE --> ROT["Rot pedal<br/>Tight · Chainsaw · Filth · Capture<br/>+ Sub octave"]
+    ROT --> AMP["Amp<br/>Sludge · Death · Crust · Capture"]
+    AMP --> CAB["Cab<br/>4 built-in + any IR"]
     CAB --> EQ[5-band EQ]
     EQ --> DRIP[Drip delay]
     DRIP --> SEWER[Sewer reverb]
@@ -117,10 +118,58 @@ voiced three ways:
 | **4x12 Bog** | Vintage greenback-style: softer lows, a broad 1.4 kHz hump, darker top |
 | **2x12 Gutter** | Open-back: lean lows and a honky 800 Hz voice that cuts in a crust mix |
 | **1x15 Tar Pit** | A single 15: deep and round, rolls off early for doom and sludge |
-| **User IR** | Load any WAV or AIFF cabinet impulse response with **LOAD IR** |
+| **User IR** | Any WAV or AIFF cabinet impulse response: from TONE3000 or a file (see below) |
 
 **Mic** moves from off-axis (−, darker) to on-axis (+, brighter). **Low Cut** and **High Cut**
 finish the job.
+
+### Captures and TONE3000
+
+![Septic Rig with captures loaded](docs/images/septic-rig-captures.png)
+
+Besides its own three channels, the Rig plays **Neural Amp Modeler (NAM) captures**: neural
+models of real amps and pedals, made by players who own the gear. There are three slots:
+
+| Slot | Where | What goes in it |
+|---|---|---|
+| **Amp** | AMP → **CAPTURE** channel | An amp or full-rig (amp + cab) capture, `.nam` |
+| **Rot pedal** | ROT → **CAPTURE** mode | A pedal capture in front of the amp, `.nam` (HM-2, Rat, boosts...) |
+| **Cab** | CAB card | A cabinet impulse response, WAV or AIFF |
+
+Each slot shows a card with the tone's picture, name, gear type, format and creator, and two
+buttons: **TONE3000** and **FILE...**. **FILE...** loads a capture or IR already on your Mac.
+
+**TONE3000, inside the plugin.** Click **FIND TONES ON TONE3000** in the header, or **TONE3000**
+on any card. Sign in once (free account) and the browser stays signed in:
+
+![TONE3000 search inside Septic Rig](docs/images/tone3000-search.png)
+
+- **Style shortcuts** search straight for what this plugin is for: Death Metal, HM-2 / Swedish,
+  Sludge & Doom, Doom, Crust & D-Beat, Grind, Black Metal, 5150 / 6505, Rectifier, Orange,
+  Marshall and Bass. Or type anything: an amp, a pedal, a band.
+- **Gear filters**: All, Amps & Rigs, Pedals, Cab IRs. Opening the browser from a slot sets the
+  filter for you.
+- **Your lists**: Favorites, Downloaded, Created, plus Trending and Latest.
+- Click a tone to see its details and models; **LOAD INTO AMP / PEDAL / CAB** downloads the
+  model you picked and switches that slot on. A full-rig capture turns the Rig's cab off, since
+  it already has its own; an amp-only capture turns it on.
+- **BROWSE TONE3000** opens the full TONE3000 catalog in your browser, with audio previews. Pick
+  a tone there and it loads into the Rig by itself.
+
+![A tone's page](docs/images/tone3000-tone.png)
+
+With a capture in the amp, the amp's knobs change job: **Drive** pushes the capture,
+**Bass / Mid / Treble / Presence** shape it afterwards, and **Level** sets its volume. Captures
+are levelled to the same loudness on load, so switching between them doesn't jump in volume.
+In ROT → CAPTURE, **Level** works as on the other modes and Tight and Sub still apply.
+
+Downloaded models live in `~/Library/Application Support/Septic Suite/TONE3000/Loaded/`, and a
+project remembers which tone and model it used. Open a project on another Mac and the card says
+the file is missing: click it to download it again. Your TONE3000 sign-in is kept in the same
+folder, readable only by your user account; **Sign out** in the browser removes it.
+
+Tones on TONE3000 belong to their creators and carry their licences; the browser and the cards
+always show who made each one. Powered by [TONE3000](https://www.tone3000.com).
 
 ### EQ, delay and reverb
 
@@ -222,7 +271,7 @@ tone after the take.
 ## Building from source
 
 **Requirements:** macOS 11 or later, Xcode 15 or later (or its Command Line Tools), and CMake
-3.22 or later (`brew install cmake`). JUCE 8 is downloaded automatically the first time you
+3.22 or later (`brew install cmake`). JUCE 8, NeuralAmpModelerCore and Eigen are downloaded automatically the first time you
 configure.
 
 ```bash
@@ -283,7 +332,7 @@ script still produces a working, unsigned installer.
 attaches one to a GitHub Release when you push a version tag:
 
 ```bash
-git tag v1.0.0 && git push origin v1.0.0
+git tag v1.1.0 && git push origin v1.1.0
 ```
 
 ## How it works
@@ -301,6 +350,14 @@ shifts its bias: that gives held chords their bloom, and in the Sludge channel t
 blocking distortion. The tone stack sits between preamp and power amp. Presence and depth act
 inside the power amp, before it clips, as negative feedback would. A supply-sag envelope pulls
 the power-amp drive down under load.
+
+**Captures** run through [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore),
+the reference NAM engine. Captures are trained at 48 kHz; at any other host rate the Rig
+resamples into and out of the model (Lagrange interpolation, 1 ms of reported latency) so the
+capture sounds the same at 44.1 or 96 kHz. Pedal captures run before the oversampled section,
+amp captures after it, at the rate they were trained at, since the model already contains the
+amp's own aliasing behaviour. Models load on a background thread and are swapped in without
+stopping audio.
 
 **Cabinets** are cascades of filters fitted to close-miked cabinet responses: the low
 resonance, the cone's upper-mid peaks and notches, and the steep fall above 5 kHz. User IRs run
@@ -332,9 +389,12 @@ every push:
 | Random automation, block sizes 1–1024, 44.1–192 kHz | stable |
 | Save and restore of every parameter | identical |
 | CPU, one core of a cloud Linux VM | Rig 7–11x real time, Throat about 50x |
+| NAM captures (standard WaveNet, LSTM) at 44.1, 48 and 96 kHz | load, play, keep pitch |
+| Capture channel and pedal slot, with session save and restore | pass |
+| TONE3000 sign-in (PKCE, browser redirect), API parsing and query building | pass |
 
 `SepticTests --render <folder>` writes every factory preset to WAV for listening, and
-`--screenshots <folder>` renders both interfaces to PNG.
+`--screenshots <folder>` renders both interfaces and the TONE3000 browser to PNG.
 
 ![Measured spectra](docs/images/rig-spectra.png)
 
@@ -347,7 +407,10 @@ on the built AU or VST3 at strictness level 5 or higher.
 Source/
   DSP/          Plain C++ signal processing: filters, gate, Rot pedal, amp, cabinets,
                 EQ, delay, pitch shifter, compressor, de-esser, distortion, crusher, doubler
-  Rig/          Septic Rig processor (parameters, presets, signal path) and editor
+  Rig/          Septic Rig processor (parameters, presets, signal path), editor and
+                the TONE3000 browser
+  Capture/      NAM capture slots: loading, resampling, loudness levelling
+  Tone3000/     TONE3000 API client, sign-in and browser redirect receiver
   Throat/       Septic Throat processor and editor
   Common/       Shared look and feel, widgets, parameter helpers, preset manager
 Tests/          Offline test runner: checks, renders and screenshots
@@ -358,7 +421,6 @@ docs/images/    Screenshots and measurements
 
 ## Roadmap
 
-- Neural amp capture (NAM) loading as a fourth amp channel
 - A second user-IR slot with blend and phase alignment
 - Tuner and tap tempo
 - Septic Rig bass voicing with a clean/dirty crossover
@@ -367,5 +429,9 @@ docs/images/    Screenshots and measurements
 ## License
 
 Private software for personal and household use. See [LICENSE](LICENSE). Built with
-[JUCE](https://juce.com). Equipment names are used only to describe a sound; Septic Suite is
+[JUCE](https://juce.com), [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore)
+(MIT) and [Eigen](https://eigen.tuxfamily.org) (MPL 2.0). TONE3000 and its logos belong to
+TONE3000 and are used as its integration guidelines ask. The in-plugin search is built for this
+private, household build; contact support@tone3000.com before distributing Septic Rig any
+wider. Equipment names are used only to describe a sound; Septic Suite is
 not affiliated with their owners.

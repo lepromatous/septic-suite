@@ -1,5 +1,36 @@
 #include "RigEditor.h"
 
+#include "BinaryData.h"
+
+/// The TONE3000 logo as a button: always there, always one click away.
+class RigEditor::Tone3000Button : public juce::Button
+{
+public:
+    Tone3000Button() : juce::Button ("Browse TONE3000")
+    {
+        logo = juce::ImageCache::getFromMemory (BinaryData::TONE3000logo_png, BinaryData::TONE3000logo_pngSize);
+        setTooltip ("Find amp captures, pedals and cab IRs on TONE3000");
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    }
+
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        auto area = getLocalBounds().toFloat().reduced (1.0f);
+        g.setColour (septic::colours::panel.brighter (over ? 0.12f : 0.0f).darker (down ? 0.2f : 0.0f));
+        g.fillRoundedRectangle (area, 5.0f);
+        g.setColour (over ? septic::colours::bile : septic::colours::edge);
+        g.drawRoundedRectangle (area, 5.0f, 1.2f);
+        auto inner = area.reduced (10.0f, 6.0f);
+        g.setColour (septic::colours::dim);
+        g.setFont (septic::SepticLookAndFeel::labelFont (10.5f));
+        g.drawText ("FIND TONES ON", inner.removeFromTop (12.0f), juce::Justification::centred);
+        g.drawImage (logo, inner.reduced (0.0f, 2.0f), juce::RectanglePlacement::centred);
+    }
+
+private:
+    juce::Image logo;
+};
+
 RigEditor::RigEditor (RigProcessor& p)
     : AudioProcessorEditor (p),
       processor (p),
@@ -41,7 +72,15 @@ RigEditor::RigEditor (RigProcessor& p)
       reverbPreDelay (p.apvts, "reverbPreDelay", "Pre-delay"),
       reverbMix (p.apvts, "reverbMix", "Mix"),
       input (p.apvts, "input", "Input"),
-      output (p.apvts, "output", "Output")
+      output (p.apvts, "output", "Output"),
+      tone3000Button (std::make_unique<Tone3000Button>()),
+      ampCard (p, RigProcessor::Slot::amp, [this] (RigProcessor::Slot s, int id) { openBrowser (s, id); },
+               [this] (RigProcessor::Slot s) { browser.redownload (s); }),
+      pedalCard (p, RigProcessor::Slot::pedal, [this] (RigProcessor::Slot s, int id) { openBrowser (s, id); },
+                 [this] (RigProcessor::Slot s) { browser.redownload (s); }),
+      cabCard (p, RigProcessor::Slot::cab, [this] (RigProcessor::Slot s, int id) { openBrowser (s, id); },
+               [this] (RigProcessor::Slot s) { browser.redownload (s); }),
+      browser (p)
 {
     setLookAndFeel (&lookAndFeel);
     addAndMakeVisible (header);
@@ -56,11 +95,11 @@ RigEditor::RigEditor (RigProcessor& p)
 
     for (auto* c : std::initializer_list<juce::Component*> { &gateThreshold, &gateRelease })
         gatePanel.addAndMakeVisible (c);
-    for (auto* c : std::initializer_list<juce::Component*> { &rotMode, &rotDrive, &rotTone, &rotLevel, &tight, &sub })
+    for (auto* c : std::initializer_list<juce::Component*> { &rotMode, &rotDrive, &rotTone, &rotLevel, &tight, &sub, &pedalCard })
         rotPanel.addAndMakeVisible (c);
-    for (auto* c : std::initializer_list<juce::Component*> { &channel, &gain, &bass, &mid, &treble, &presence, &depth, &master, &sag })
+    for (auto* c : std::initializer_list<juce::Component*> { &channel, &gain, &bass, &mid, &treble, &presence, &depth, &master, &sag, &ampCard })
         ampPanel.addAndMakeVisible (c);
-    for (auto* c : std::initializer_list<juce::Component*> { &cabModel, &loadIR, &irName, &mic, &cabLowCut, &cabHighCut })
+    for (auto* c : std::initializer_list<juce::Component*> { &cabModel, &cabCard, &mic, &cabLowCut, &cabHighCut })
         cabPanel.addAndMakeVisible (c);
     for (auto* c : std::initializer_list<juce::Component*> { &thump, &mud, &gut, &bite, &fizz })
         eqPanel.addAndMakeVisible (c);
@@ -71,11 +110,15 @@ RigEditor::RigEditor (RigProcessor& p)
     for (auto* c : std::initializer_list<juce::Component*> { &input, &output })
         levelPanel.addAndMakeVisible (c);
 
-    irName.setText (processor.getImpulseResponseName(), juce::dontSendNotification);
-    irName.setFont (septic::SepticLookAndFeel::labelFont (12.0f));
-    irName.setColour (juce::Label::textColourId, septic::colours::dim);
-    irName.setJustificationType (juce::Justification::centredLeft);
-    loadIR.onClick = [this] { chooseImpulseResponse(); };
+    addAndMakeVisible (*tone3000Button);
+    tone3000Button->onClick = [this] { browser.openFor (RigProcessor::Slot::amp); };
+    addChildComponent (browser);
+
+    processor.onSourcesChanged = [safe = juce::Component::SafePointer<RigEditor> (this)] {
+        if (safe != nullptr)
+            safe->refreshCards();
+    };
+    startTimerHz (10);
 
     setResizable (true, true);
     setResizeLimits (1080, 660, 1620, 990);
@@ -85,24 +128,32 @@ RigEditor::RigEditor (RigProcessor& p)
 
 RigEditor::~RigEditor()
 {
+    processor.onSourcesChanged = nullptr;
     setLookAndFeel (nullptr);
 }
 
-void RigEditor::chooseImpulseResponse()
+void RigEditor::openBrowser (RigProcessor::Slot slot, int toneId)
 {
-    chooser = std::make_unique<juce::FileChooser> ("Load a cabinet impulse response", juce::File(), "*.wav;*.aif;*.aiff");
-    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                          [safe = juce::Component::SafePointer<RigEditor> (this)] (const juce::FileChooser& fc) {
-                              if (safe == nullptr)
-                                  return;
-                              const auto file = fc.getResult();
-                              if (file.existsAsFile() && safe->processor.loadImpulseResponse (file))
-                              {
-                                  safe->irName.setText (safe->processor.getImpulseResponseName(), juce::dontSendNotification);
-                                  if (auto* parameter = safe->processor.apvts.getParameter ("cab"))
-                                      parameter->setValueNotifyingHost (parameter->convertTo0to1 (4.0f));
-                              }
-                          });
+    if (toneId > 0)
+        browser.openTone (toneId, slot);
+    else
+        browser.openFor (slot);
+}
+
+void RigEditor::refreshCards()
+{
+    ampCard.refresh();
+    pedalCard.refresh();
+    cabCard.refresh();
+}
+
+void RigEditor::timerCallback()
+{
+    // Capture mode swaps knobs for the capture card: re-lay out on change.
+    const int ch = static_cast<int> (processor.apvts.getRawParameterValue ("channel")->load());
+    const int rot = static_cast<int> (processor.apvts.getRawParameterValue ("rotMode")->load());
+    if (ch != shownChannel || rot != shownRotMode)
+        resized();
 }
 
 void RigEditor::paint (juce::Graphics& g)
@@ -133,6 +184,8 @@ void RigEditor::resized()
     auto bounds = juce::Rectangle<int> (0, 0, 1180, 720);
 
     header.setBounds (bounds.removeFromTop (92));
+    tone3000Button->setBounds (400, 22, 200, 50);
+    browser.setBounds (0, 0, 1180, 720);
     bounds.reduce (10, 10);
     auto top = bounds.removeFromTop (300);
     bounds.removeFromTop (10);
@@ -159,31 +212,57 @@ void RigEditor::resized()
         gateThreshold.setBounds (a.removeFromTop (a.getHeight() / 2).reduced (8, 2));
         gateRelease.setBounds (a.reduced (8, 2));
     }
+    shownChannel = static_cast<int> (processor.apvts.getRawParameterValue ("channel")->load());
+    shownRotMode = static_cast<int> (processor.apvts.getRawParameterValue ("rotMode")->load());
+    const bool ampIsCapture = shownChannel == RigProcessor::captureChannel;
+    const bool rotIsCapture = shownRotMode == RigProcessor::captureRotMode;
     {
         auto a = rotPanel.contentArea();
         rotMode.setBounds (a.removeFromTop (30));
         a.removeFromTop (8);
         auto knobs1 = a.removeFromTop (a.getHeight() / 2);
-        row (knobs1, { &rotDrive, &rotTone, &rotLevel });
-        row (a.reduced (40, 0), { &tight, &sub });
+        rotDrive.setVisible (! rotIsCapture);
+        rotTone.setVisible (! rotIsCapture);
+        pedalCard.setVisible (rotIsCapture);
+        if (rotIsCapture)
+        {
+            pedalCard.setBounds (knobs1.reduced (0, 4));
+            row (a, { &rotLevel, &tight, &sub });
+        }
+        else
+        {
+            row (knobs1, { &rotDrive, &rotTone, &rotLevel });
+            row (a.reduced (40, 0), { &tight, &sub });
+        }
     }
     {
         auto a = ampPanel.contentArea();
-        channel.setBounds (a.removeFromTop (30).withTrimmedLeft (a.getWidth() / 4).withTrimmedRight (a.getWidth() / 4));
+        channel.setBounds (a.removeFromTop (30).withTrimmedLeft (a.getWidth() / 6).withTrimmedRight (a.getWidth() / 6));
         a.removeFromTop (8);
         auto knobs1 = a.removeFromTop (a.getHeight() / 2);
-        row (knobs1, { &gain, &bass, &mid, &treble });
-        row (a, { &presence, &depth, &master, &sag });
+        depth.setVisible (! ampIsCapture);
+        sag.setVisible (! ampIsCapture);
+        ampCard.setVisible (ampIsCapture);
+        gain.setLabel (ampIsCapture ? "Drive" : "Gain");
+        master.setLabel (ampIsCapture ? "Level" : "Master");
+        if (ampIsCapture)
+        {
+            ampCard.setBounds (knobs1.reduced (0, 4));
+            row (a, { &gain, &bass, &mid, &treble, &presence, &master });
+        }
+        else
+        {
+            row (knobs1, { &gain, &bass, &mid, &treble });
+            row (a, { &presence, &depth, &master, &sag });
+        }
     }
     {
         auto a = cabPanel.contentArea();
-        auto line = a.removeFromTop (28);
-        cabModel.setBounds (line.removeFromLeft (170));
-        line.removeFromLeft (8);
-        loadIR.setBounds (line);
-        irName.setBounds (a.removeFromTop (22));
+        cabModel.setBounds (a.removeFromTop (28));
         a.removeFromTop (6);
-        row (a.withTrimmedBottom (20), { &mic, &cabLowCut, &cabHighCut });
+        cabCard.setBounds (a.removeFromTop (84));
+        a.removeFromTop (4);
+        row (a, { &mic, &cabLowCut, &cabHighCut });
     }
     row (eqPanel.contentArea(), { &thump, &mud, &gut, &bite, &fizz }, 4);
     {
