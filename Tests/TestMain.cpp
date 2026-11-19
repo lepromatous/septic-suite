@@ -336,6 +336,150 @@ void screenshotTone3000 (const juce::File& folder)
     }
 }
 
+/// Talks to the real TONE3000 API with a saved session (never run in CI):
+/// every style shortcut, the lists, a model download through the redirect,
+/// loading it as a capture, and decoding a tone picture.
+int liveTone3000 (const juce::File& sessionFile, const juce::File& folder)
+{
+    namespace t3k = septic::t3k;
+    t3k::Client client (SEPTIC_T3K_CLIENT_ID, t3k::SessionStore (sessionFile));
+    folder.createDirectory();
+    auto report = [] (const juce::String& what, const t3k::Response& r) {
+        std::cout << "  " << what << ": HTTP " << r.status << (r.ok() ? juce::String() : "  " + r.error) << "\n";
+        return r.ok();
+    };
+    if (! report ("user", client.user()))
+        return 1;
+
+    for (const auto& shortcut : t3k::styleShortcuts())
+    {
+        for (const char* gears : { "amp_amp-cab", "pedal" })
+        {
+            auto query = shortcut.query;
+            query.gears = gears;
+            query.format = "nam";
+            query.pageSize = 5;
+            const auto r = client.search (query);
+            if (! r.ok())
+            {
+                report ("search " + shortcut.label, r);
+                juce::Thread::sleep (3000);
+                continue;
+            }
+            const auto page = t3k::parseTonePage (r.json);
+            std::cout << "  " << shortcut.label << " [" << gears << "]: " << page.total << " tones";
+            for (const auto& tone : page.tones)
+                std::cout << "\n      " << tone.title << "  (" << t3k::gearLabel (tone.gear) << ", @" << tone.creator.username << ")";
+            std::cout << "\n";
+            juce::Thread::sleep (700);
+        }
+    }
+
+    for (const char* which : { "favorited", "downloaded", "created" })
+    {
+        const auto r = client.list (which, 1, {}, {});
+        if (report (juce::String ("list ") + which, r))
+            std::cout << "      " << t3k::parseTonePage (r.json).total << " tones\n";
+    }
+    for (auto r : { client.trending ({}), client.latest() })
+        if (report ("trending/latest", r))
+            std::cout << "      " << t3k::parseTonePage (r.json).tones.size() << " tones\n";
+
+    // A real HM-2 capture: both NAM architectures, through the plugin's own
+    // download and capture code.
+    const int toneId = 58569;
+    const auto toneResponse = client.tone (toneId);
+    if (! report ("tone", toneResponse))
+        return 1;
+    const auto tone = t3k::parseTone (toneResponse.json);
+    std::cout << "      " << tone.title << " by @" << tone.creator.username << ", " << tone.models << " models, image "
+              << tone.imageUrl() << "\n";
+    int failuresHere = 0;
+    for (const char* architecture : { "", "2" })
+    {
+        const auto r = client.models (toneId, architecture);
+        if (! report (juce::String ("models architecture ") + (*architecture ? architecture : "default"), r))
+            return 1;
+        const auto models = t3k::parseModels (r.json);
+        std::cout << "      " << models.size() << " models, first: " << models[0].name << " (" << models[0].architecture << ")\n";
+        const auto file = folder.getChildFile ("hm2-" + juce::String (models[0].id) + ".nam");
+        file.deleteFile();
+        juce::String error;
+        const auto started = juce::Time::getMillisecondCounterHiRes();
+        if (! client.download (models[0], file, error))
+        {
+            std::cout << "  download FAILED: " << error << "\n";
+            ++failuresHere;
+            continue;
+        }
+        std::cout << "  downloaded " << file.getSize() << " bytes in "
+                  << juce::roundToInt (juce::Time::getMillisecondCounterHiRes() - started) << " ms\n";
+        for (double rate : { 44100.0, 48000.0 })
+        {
+            septic::CaptureSlot slot;
+            slot.prepare (rate, 512);
+            if (! slot.load (file, error))
+            {
+                std::cout << "  load FAILED: " << error << "\n";
+                ++failuresHere;
+                continue;
+            }
+            std::vector<float> buffer (static_cast<size_t> (rate));
+            for (size_t i = 0; i < buffer.size(); ++i)
+                buffer[i] = 0.3f * std::sin (2.0 * juce::MathConstants<double>::pi * 110.0 * static_cast<double> (i) / rate);
+            for (size_t start = 0; start < buffer.size(); start += 512)
+                slot.process (buffer.data() + start, static_cast<int> (std::min<size_t> (512, buffer.size() - start)));
+            double sum = 0.0;
+            bool finite = true;
+            for (auto x : buffer)
+            {
+                finite = finite && std::isfinite (x);
+                sum += static_cast<double> (x) * x;
+            }
+            const auto info = slot.getInfo();
+            std::cout << "      plays at " << rate << " Hz: " << (finite ? "finite" : "NOT FINITE") << ", RMS "
+                      << juce::String (juce::Decibels::gainToDecibels (std::sqrt (sum / static_cast<double> (buffer.size()))), 1)
+                      << " dBFS, trained at " << info.trainedRate << " Hz"
+                      << (info.hasLoudness ? ", loudness " + juce::String (info.loudnessDb, 1) + " dB" : juce::String()) << "\n";
+            failuresHere += finite ? 0 : 1;
+        }
+    }
+
+    const auto image = client.fetchImage (tone.imageUrl());
+    const auto decoded = juce::ImageFileFormat::loadFrom (image.getData(), image.getSize());
+    std::cout << "  picture: " << image.getSize() << " bytes, " << (decoded.isValid() ? "decoded " + juce::String (decoded.getWidth()) + "x" + juce::String (decoded.getHeight()) : juce::String ("NOT DECODED")) << "\n";
+    const auto avatar = client.fetchImage (tone.creator.avatarUrl);
+    std::cout << "  avatar: " << (juce::ImageFileFormat::loadFrom (avatar.getData(), avatar.getSize()).isValid() ? "decoded" : "NOT DECODED") << "\n";
+    return failuresHere == 0 && decoded.isValid() ? 0 : 1;
+}
+
+/// Renders the real browser with live TONE3000 results (uses the signed-in
+/// session in the default place). Never run in CI.
+int liveBrowserScreens (const juce::File& folder)
+{
+    folder.createDirectory();
+    RigProcessor rig;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (rig.createEditorAndMakeActive());
+    auto& browser = dynamic_cast<RigEditor&> (*editor).getToneBrowser();
+    auto snap = [&] (const char* name, int waitMs) {
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (waitMs);
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        const auto file = folder.getChildFile (name);
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        juce::PNGImageFormat().writeImageToStream (image, stream);
+        std::cout << "  wrote " << file.getFullPathName() << "\n";
+    };
+    browser.openFor (RigProcessor::Slot::pedal);
+    snap ("live-pedal.png", 9000);
+    browser.openFor (RigProcessor::Slot::amp);
+    snap ("live-amp.png", 9000);
+    browser.openTone (58569, RigProcessor::Slot::pedal);
+    snap ("live-tone.png", 8000);
+    rig.editorBeingDeleted (editor.get());
+    return 0;
+}
+
 // ------------------------------------------------------------ the checks
 
 void checkRig (const juce::File* renderFolder)
@@ -749,6 +893,10 @@ int main (int argc, char* argv[])
             renderFolder = std::make_unique<juce::File> (juce::File::getCurrentWorkingDirectory().getChildFile (argv[i + 1]));
             renderFolder->createDirectory();
         }
+        if (argument == "--live-browser" && i + 1 < argc)
+            return liveBrowserScreens (juce::File (argv[i + 1]));
+        if (argument == "--live" && i + 2 < argc)
+            return liveTone3000 (juce::File (argv[i + 1]), juce::File (argv[i + 2]));
         if (argument == "--screenshots" && i + 1 < argc)
         {
             const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile (argv[i + 1]);

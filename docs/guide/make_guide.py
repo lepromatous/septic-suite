@@ -631,8 +631,9 @@ story.append(P("The TONE3000 browser inside Septic Rig.", "caption"))
 story.append(table([
     ["#", "What", "How to use it"],
     ["1", "Search", "Type an amp, a pedal, a band or a sound and press Return."],
-    ["2", "Style shortcuts", "One click searches for a style: Death Metal, HM-2 / Swedish, Sludge &amp; Doom, Doom, "
-     "Crust &amp; D-Beat, Grind, Black Metal, 5150 / 6505, Rectifier, Orange, Marshall, Bass."],
+    ["2", "Style shortcuts", "One click searches for a style, most downloaded first: Death Metal, HM-2 / Swedish, "
+     "Sludge, Doom &amp; Stoner, Hardcore &amp; Crust, Black Metal, Fuzz, 5150 / 6505, Rectifier, Orange, Marshall, "
+     "Metal Bass."],
     ["3", "Gear", "All, Amps &amp; Rigs, Pedals or Cab IRs. Opening the browser from a card picks the right one."],
     ["4", "Lists", "Your Favorites, Downloaded and Created tones, plus what's Trending and the Latest uploads."],
     ["5", "A tone", "Click it to see its details, its models and who made it."],

@@ -309,6 +309,7 @@ ToneBrowser::ToneBrowser (RigProcessor& p)
                 other->setToggleState (false, juce::dontSendNotification);
             chip->setToggleState (on, juce::dontSendNotification);
             searchBox.setText (on ? chip->shortcut.query.text : juce::String(), false);
+            currentPage = 1;
             selectTab (Tab::search);
         };
         addChildComponent (chip);
@@ -398,12 +399,15 @@ void ToneBrowser::openFor (Slot slot)
         return;
     }
     // Land on something worth playing: a style shortcut that fits the slot.
-    if (cards.isEmpty() || view != View::list)
+    if (cards.isEmpty() || view != View::list || slot != lastOpenedFor)
     {
+        lastOpenedFor = slot;
         const juce::String shortcut = slot == Slot::pedal ? "HM-2 / Swedish" : slot == Slot::amp ? "Death Metal" : "";
         for (auto* chip : chips)
             chip->setToggleState (chip->shortcut.label == shortcut, juce::dontSendNotification);
-        searchBox.setText (slot == Slot::cab ? juce::String ("4x12") : t3k::styleShortcuts()[slot == Slot::pedal ? 1 : 0].query.text, false);
+        searchBox.setText (slot == Slot::cab ? juce::String ("4x12") : juce::String(), false);
+        if (auto* chip = activeChip())
+            searchBox.setText (chip->shortcut.query.text, false);
         show (View::list);
         if (user.username.isEmpty())
             loadUser();
@@ -633,7 +637,7 @@ void ToneBrowser::loadUser()
                       self.user = t3k::parseUser (response.json);
                       self.userName.setText ("@" + self.user.username, juce::dontSendNotification);
                       self.avatar.setUrl (self.user.avatarUrl);
-                      self.show (self.view);
+                      self.show (self.view); // lays the header out for the name
                   });
 }
 
@@ -711,9 +715,20 @@ void ToneBrowser::selectTab (Tab newTab)
                   });
 }
 
+ToneBrowser::StyleChip* ToneBrowser::activeChip() const
+{
+    for (auto* chip : chips)
+        if (chip->getToggleState())
+            return chip;
+    return nullptr;
+}
+
 void ToneBrowser::runSearch (bool append)
 {
+    // A lit style shortcut searches TONE3000's tags; otherwise the words typed.
     t3k::SearchQuery query;
+    if (auto* chip = activeChip())
+        query = chip->shortcut.query;
     query.text = searchBox.getText();
     query.gears = gearFilter();
     query.format = formatFilter();
@@ -727,7 +742,9 @@ void ToneBrowser::runSearch (bool append)
         return;
     }
     auto* client = &service.client;
-    setStatus (query.text.trim().isEmpty() ? "Loading what's trending..." : "Searching TONE3000 for \"" + query.text.trim() + "\"...");
+    setStatus (activeChip() != nullptr ? "Finding " + activeChip()->shortcut.label + " tones on TONE3000..."
+               : query.text.trim().isEmpty() ? juce::String ("Loading what's trending...")
+                                             : "Searching TONE3000 for \"" + query.text.trim() + "\"...");
     inBackground ([client, query] { return client->search (query); },
                   [key, append] (ToneBrowser& self, const t3k::Response& response) {
                       if (self.tab != Tab::search)
@@ -1031,7 +1048,8 @@ void ToneBrowser::resized()
     header.removeFromRight (16);
     signOutButton.setBounds (header.removeFromRight (90));
     header.removeFromRight (10);
-    userName.setBounds (header.removeFromRight (180));
+    const int nameWidth = juce::jlimit (40, 220, juce::roundToInt (juce::GlyphArrangement::getStringWidth (userName.getFont(), userName.getText())) + 8);
+    userName.setBounds (header.removeFromRight (nameWidth));
     header.removeFromRight (6);
     avatar.setBounds (header.removeFromRight (34).withSizeKeepingCentre (34, 34));
 

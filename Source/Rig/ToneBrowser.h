@@ -65,6 +65,7 @@ private:
     void loadUser();
 
     void runSearch (bool append);
+    StyleChip* activeChip() const;
     void selectTab (Tab tab);
     void showResults (const septic::t3k::TonePage& page, bool append, bool partial);
     void showTone (const septic::t3k::Tone& tone);
@@ -89,7 +90,7 @@ private:
 
     View view = View::splash;
     Tab tab = Tab::search;
-    RigProcessor::Slot target = RigProcessor::Slot::amp;
+    RigProcessor::Slot target = RigProcessor::Slot::amp, lastOpenedFor = RigProcessor::Slot::amp;
     int gearChoice = 0;
     juce::String pendingState, pendingVerifier;
     septic::t3k::Client::DeviceCode deviceCode;

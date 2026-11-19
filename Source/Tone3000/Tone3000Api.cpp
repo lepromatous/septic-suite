@@ -80,7 +80,10 @@ Tone parseTone (const juce::var& json)
     tone.sizes = names (json["sizes"]);
     tone.downloads = integer (json["downloads_count"]);
     tone.favorites = integer (json["favorites_count"]);
-    tone.models = integer (json["models_count"]);
+    // models_count counts every architecture; the browser lists one.
+    const int a1 = integer (json["a1_models_count"]), a2 = integer (json["a2_models_count"]);
+    tone.models = a1 > 0 || a2 > 0 ? std::max (a1, a2) + integer (json["custom_models_count"]) + integer (json["irs_count"])
+                                   : integer (json["models_count"]);
     tone.isFavorite = static_cast<bool> (json["is_favorite"]);
     return tone;
 }
@@ -236,27 +239,37 @@ juce::String SearchQuery::toQueryString() const
 
 const juce::Array<StyleShortcut>& styleShortcuts()
 {
-    auto make = [] (const char* label, const char* text, const char* gears = "") {
+    // Chosen against the live catalog: where TONE3000's own tags find the
+    // style better than words do (words find "Orange Crush" for crust and
+    // "Fortin Grind" for grind), search the tags and put the most
+    // downloaded first.
+    auto words = [] (const char* label, const char* text) {
         StyleShortcut s;
         s.label = label;
         s.query.text = text;
-        s.query.gears = gears;
         s.query.sort = "best-match";
         return s;
     };
+    auto tags = [] (const char* label, const char* tagList) {
+        StyleShortcut s;
+        s.label = label;
+        s.query.tags = juce::StringArray::fromTokens (tagList, "|", {});
+        s.query.sort = "downloads-all-time";
+        return s;
+    };
     static const juce::Array<StyleShortcut> shortcuts {
-        make ("Death Metal", "death metal"),
-        make ("HM-2 / Swedish", "HM-2"),
-        make ("Sludge & Doom", "sludge"),
-        make ("Doom", "doom"),
-        make ("Crust & D-Beat", "crust"),
-        make ("Grind", "grind"),
-        make ("Black Metal", "black metal"),
-        make ("5150 / 6505", "5150"),
-        make ("Rectifier", "rectifier"),
-        make ("Orange", "orange"),
-        make ("Marshall", "jcm800"),
-        make ("Bass", "bass"),
+        words ("Death Metal", "death metal"),
+        tags ("HM-2 / Swedish", "swedish death metal|hm2|boss hm-2|chainsaw"),
+        tags ("Sludge", "sludge|sludge metal|sludge tones"),
+        tags ("Doom & Stoner", "doom|doom metal|stoner doom|stoner|drone metal"),
+        tags ("Hardcore & Crust", "hardcore|crust punk guitar|d-beat"),
+        tags ("Black Metal", "black metal|blackened doom"),
+        tags ("Fuzz", "fuzz|stoner fuzz|saturated fuzz|gated fuzz"),
+        words ("5150 / 6505", "5150"),
+        words ("Rectifier", "rectifier"),
+        words ("Orange", "orange"),
+        words ("Marshall", "jcm800"),
+        tags ("Metal Bass", "bass metal|bass distortion|bass fuzz"),
     };
     return shortcuts;
 }

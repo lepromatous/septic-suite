@@ -147,8 +147,9 @@ on any card. Sign in once (free account) and the browser stays signed in:
 ![TONE3000 search inside Septic Rig](docs/images/tone3000-search.png)
 
 - **Style shortcuts** search straight for what this plugin is for: Death Metal, HM-2 / Swedish,
-  Sludge & Doom, Doom, Crust & D-Beat, Grind, Black Metal, 5150 / 6505, Rectifier, Orange,
-  Marshall and Bass. Or type anything: an amp, a pedal, a band.
+  Sludge, Doom & Stoner, Hardcore & Crust, Black Metal, Fuzz, 5150 / 6505, Rectifier, Orange,
+  Marshall and Metal Bass. Most search TONE3000's own style tags and list the most downloaded
+  first. Or type anything: an amp, a pedal, a band.
 - **Gear filters**: All, Amps & Rigs, Pedals, Cab IRs. Opening the browser from a slot sets the
   filter for you.
 - **Your lists**: Favorites, Downloaded, Created, plus Trending and Latest.
