@@ -11,6 +11,7 @@ Every update ends with these steps, without asking first:
 3. **Merge to main.** Commit on a branch, open a PR, and merge it into `main` (`gh pr merge --merge`). Then pull `main` locally.
 4. **Rebuild the DMG** with `./scripts/make-installer.sh`. The script builds, runs the tests and writes `dist/Septic-Suite-<version>.dmg`. Don't publish if the tests fail.
 5. **Publish it on GitHub.** Create a release with `gh release create v<version> dist/Septic-Suite-<version>.dmg --target main`, with short user-facing notes.
+   Without `gh` or a Mac (for example in a cloud session that can't push tags): write the notes to `docs/release-notes/v<version>.md`, merge, then run the **Build** workflow on `main` with **release** ticked. It builds and tests the DMG on macOS and publishes the release, creating the tag itself.
 
 The installer is unsigned unless Developer ID certificates are in the keychain (see the header of `scripts/make-installer.sh`). Note that in the release notes.
 
