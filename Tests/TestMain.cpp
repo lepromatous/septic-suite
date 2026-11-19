@@ -503,7 +503,11 @@ void checkRig (const juce::File* renderFolder)
         check (finite (out), name + ": output is finite");
         check (peak <= 1.0f, name + ": peak " + juce::String (septic::gainToDb (peak), 1) + " dBFS stays below full scale");
         check (riffDb > -30.0 && riffDb < -6.0, name + ": riff level " + juce::String (riffDb, 1) + " dBFS RMS");
-        check (speed > 4.0, name + ": runs " + juce::String (speed, 1) + "x faster than real time");
+        // 8x oversampling plus a convolution cab: 2.5x real time on one
+        // core keeps the Rig under 40% of it. GitHub's shared Mac runners
+        // swing 20-25% from run to run (2.0.1 measured 4.2-6.0x there, a
+        // later run 3.2-4.7x with Septic Throat slowing the same amount).
+        check (speed > 2.5, name + ": runs " + juce::String (speed, 1) + "x faster than real time");
         if (renderFolder != nullptr)
             writeWav (renderFolder->getChildFile ("rig " + juce::String (p + 1).paddedLeft ('0', 2) + " " + name + ".wav"), out);
     }
