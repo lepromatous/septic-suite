@@ -5,11 +5,80 @@ namespace
 {
 constexpr int oversamplingStages = 3; // 2^3 = 8x
 
-const juce::StringArray rotModes { "Off", "Tight", "Chainsaw", "Filth" };
-const juce::StringArray channels { "Sludge", "Death", "Crust" };
+const juce::StringArray rotModes { "Off", "Tight", "Chainsaw", "Filth", "Capture" };
+const juce::StringArray channels { "Sludge", "Death", "Crust", "Capture" };
 const juce::StringArray cabinets { "4x12 Cesspool", "4x12 Bog", "2x12 Gutter", "1x15 Tar Pit", "User IR" };
 const juce::Identifier irPathProperty { "impulseResponse" };
+const juce::Identifier slotsType { "Slots" }, slotType { "Slot" };
+
+#ifndef SEPTIC_T3K_CLIENT_ID
+ #define SEPTIC_T3K_CLIENT_ID ""
+#endif
 } // namespace
+
+// ---------------------------------------------------------------- TONE3000
+
+Tone3000Service::Tone3000Service()
+    : client (SEPTIC_T3K_CLIENT_ID, septic::t3k::SessionStore (septic::t3k::SessionStore::defaultFile()))
+{
+}
+
+juce::Image Tone3000Service::cachedImage (const juce::String& url)
+{
+    const juce::ScopedLock scoped (imageLock);
+    const auto found = images.find (url);
+    return found != images.end() ? found->second : juce::Image();
+}
+
+void Tone3000Service::storeImage (const juce::String& url, const juce::Image& image)
+{
+    const juce::ScopedLock scoped (imageLock);
+    if (images.size() > 400)
+        images.clear();
+    images[url] = image;
+}
+
+juce::File Tone3000Service::modelFile (int toneId, int modelId, const juce::String& format)
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+        .getChildFile ("Septic Suite").getChildFile ("TONE3000").getChildFile ("Loaded")
+        .getChildFile (juce::String (toneId) + "-" + juce::String (modelId) + (format == "ir" ? ".wav" : ".nam"));
+}
+
+juce::ValueTree RigProcessor::SlotSource::toTree (int slot) const
+{
+    juce::ValueTree tree (slotType);
+    tree.setProperty ("slot", slot, nullptr);
+    tree.setProperty ("path", path, nullptr);
+    tree.setProperty ("title", title, nullptr);
+    tree.setProperty ("gear", gear, nullptr);
+    tree.setProperty ("format", format, nullptr);
+    tree.setProperty ("creator", creator, nullptr);
+    tree.setProperty ("license", license, nullptr);
+    tree.setProperty ("modelName", modelName, nullptr);
+    tree.setProperty ("imageUrl", imageUrl, nullptr);
+    tree.setProperty ("toneUrl", toneUrl, nullptr);
+    tree.setProperty ("toneId", toneId, nullptr);
+    tree.setProperty ("modelId", modelId, nullptr);
+    return tree;
+}
+
+RigProcessor::SlotSource RigProcessor::SlotSource::fromTree (const juce::ValueTree& tree)
+{
+    SlotSource s;
+    s.path = tree["path"].toString();
+    s.title = tree["title"].toString();
+    s.gear = tree["gear"].toString();
+    s.format = tree["format"].toString();
+    s.creator = tree["creator"].toString();
+    s.license = tree["license"].toString();
+    s.modelName = tree["modelName"].toString();
+    s.imageUrl = tree["imageUrl"].toString();
+    s.toneUrl = tree["toneUrl"].toString();
+    s.toneId = static_cast<int> (tree["toneId"]);
+    s.modelId = static_cast<int> (tree["modelId"]);
+    return s;
+}
 
 RigProcessor::RigProcessor()
     : AudioProcessor (BusesProperties()
@@ -19,7 +88,22 @@ RigProcessor::RigProcessor()
       presets (apvts, factoryPresets(), "Rig"),
       read (apvts)
 {
+    // Create the weak-reference anchor now, on this thread, so loader
+    // threads only ever read it.
+    juce::WeakReference<RigProcessor> anchor (this);
     startTimerHz (20);
+}
+
+RigProcessor::~RigProcessor()
+{
+    stopTimer();
+    cancelPendingUpdate();
+    loader.removeAllJobs (true, 10000);
+}
+
+void RigProcessor::runInBackground (std::function<void()> job)
+{
+    loader.addJob (std::move (job));
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout RigProcessor::createLayout()
@@ -165,6 +249,8 @@ void RigProcessor::prepareToPlay (double newSampleRate, int maximumBlockSize)
         1, oversamplingStages, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
     oversampling->initProcessing (maxBlock);
     oversampledRate = sampleRate * static_cast<double> (oversampling->getOversamplingFactor());
+    ampCapture.prepare (sampleRate, static_cast<int> (maxBlock));
+    pedalCapture.prepare (sampleRate, static_cast<int> (maxBlock));
     setLatencySamples (juce::roundToInt (oversampling->getLatencyInSamples()));
 
     mono.setSize (1, static_cast<int> (maxBlock));
@@ -196,10 +282,15 @@ void RigProcessor::prepareToPlay (double newSampleRate, int maximumBlockSize)
     reverbLowCut.setHighPass (sampleRate, 180.0, 0.7071);
     reverbHighCut.setLowPass (sampleRate, 5200.0, 0.7071);
 
-    for (auto* s : { &inputGain, &outputGain, &subLevel, &delayBlend, &reverbBlend })
+    for (auto* s : { &inputGain, &outputGain, &subLevel, &delayBlend, &reverbBlend, &captureDrive, &captureLevel, &pedalLevel })
         s->prepare (sampleRate, 30.0);
+    for (auto* f : { &captureBass, &captureMid, &captureTreble, &capturePresence })
+        f->reset();
 
     updateDSP();
+    captureDrive.snap (septic::dbToGain ((read.get ("gain") - 5.0) * 3.0));
+    captureLevel.snap (septic::dbToGain ((read.get ("master") - 5.0) * 2.4));
+    pedalLevel.snap (septic::dbToGain (read.get ("rotLevel")));
     inputGain.snap (septic::dbToGain (read.get ("input")));
     outputGain.snap (septic::dbToGain (read.get ("output")));
     subLevel.snap (read.get ("sub"));
@@ -219,11 +310,16 @@ void RigProcessor::updateDSP()
         lastTight = tight;
     }
 
-    rot.setParameters (static_cast<septic::RotPedal::Mode> (read.index ("rotMode")),
+    // In Capture mode the pedal is a NAM model at the host rate, so the
+    // modelled pedal stands aside.
+    const int rotIndex = read.index ("rotMode");
+    rot.setParameters (rotIndex == captureRotMode ? septic::RotPedal::Mode::off : static_cast<septic::RotPedal::Mode> (rotIndex),
                        read.get ("rotDrive"), read.get ("rotTone"), read.get ("rotLevel"));
+    pedalLevel.setTarget (septic::dbToGain (read.get ("rotLevel")));
 
     septic::AmpModel::Settings s;
-    s.channel = static_cast<septic::AmpModel::Channel> (read.index ("channel"));
+    const int channelIndex = read.index ("channel");
+    s.channel = static_cast<septic::AmpModel::Channel> (std::min (channelIndex, 2));
     s.gain = read.get ("gain");
     s.bass = read.get ("bass");
     s.mid = read.get ("mid");
@@ -233,6 +329,16 @@ void RigProcessor::updateDSP()
     s.master = read.get ("master");
     s.sag = read.get ("sag");
     amp.setSettings (s);
+
+    // A capture is the whole amp: Gain drives it, Master sets its level,
+    // and the tone knobs become an EQ after it.
+    captureDrive.setTarget (septic::dbToGain ((s.gain - 5.0) * 3.0));
+    captureLevel.setTarget (septic::dbToGain ((s.master - 5.0) * 2.4));
+    captureBass.setLowShelf (sampleRate, 110.0, (s.bass - 5.0) * 2.4);
+    captureMid.setPeak (sampleRate, 700.0, 0.7, (s.mid - 5.0) * 2.4);
+    captureTreble.setHighShelf (sampleRate, 2400.0, (s.treble - 5.0) * 2.4);
+    capturePresence.setHighShelf (sampleRate, 4200.0, (s.presence - 5.0) * 1.6);
+
 
     wantedCab.store (std::min (read.index ("cab"), septic::CabImpulse::modelCount - 1));
     const float mic = read.get ("mic");
@@ -291,6 +397,14 @@ void RigProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     const bool gateOn = read.on ("gateOn");
     const bool cabOn = read.on ("cabOn");
     const bool useUserIR = read.index ("cab") == 4 && userIRLoaded;
+    const bool useAmpCapture = read.index ("channel") == captureChannel;
+    const bool usePedalCapture = read.index ("rotMode") == captureRotMode;
+
+    const int latency = juce::roundToInt (oversampling->getLatencyInSamples())
+                        + (useAmpCapture ? ampCapture.getLatencySamples() : 0)
+                        + (usePedalCapture ? pedalCapture.getLatencySamples() : 0);
+    if (latency != getLatencySamples() && latency != wantedLatency.exchange (latency))
+        triggerAsyncUpdate();
     const double preDelaySamples = read.get ("reverbPreDelay") * 0.001 * sampleRate;
 
     // Mono input: the average of whatever channels arrive.
@@ -309,6 +423,14 @@ void RigProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     }
     inputLevel.store (std::max (inputLevel.load(), inPeak));
 
+    // A captured pedal runs at the host rate, ahead of everything else.
+    if (usePedalCapture)
+    {
+        pedalCapture.process (m, n);
+        for (int i = 0; i < n; ++i)
+            m[i] = static_cast<float> (m[i] * pedalLevel.next());
+    }
+
     // The nonlinear heart, oversampled.
     {
         juce::dsp::AudioBlock<float> block (mono);
@@ -324,11 +446,27 @@ void RigProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             if (sub > 0.001)
                 x += sub * subOctave.process (x);
             x = rot.process (x);
-            os[i] = static_cast<float> (amp.process (x));
+            os[i] = static_cast<float> (useAmpCapture ? x : amp.process (x));
         }
         oversampling->processSamplesDown (hostBlock);
         for (int i = 0; i < n; ++i)
             subLevel.next();
+    }
+
+    // A captured amp, at the host rate (and the model's own rate inside).
+    if (useAmpCapture)
+    {
+        for (int i = 0; i < n; ++i)
+            m[i] = static_cast<float> (m[i] * captureDrive.next());
+        ampCapture.process (m, n);
+        for (int i = 0; i < n; ++i)
+        {
+            double y = captureBass.process (m[i]);
+            y = captureMid.process (y);
+            y = captureTreble.process (y);
+            y = capturePresence.process (y);
+            m[i] = static_cast<float> (y * captureLevel.next());
+        }
     }
 
     // Post-amp: gate again (the amp's own sustain), cab, EQ.
@@ -423,24 +561,101 @@ void RigProcessor::timerCallback()
 
 bool RigProcessor::loadImpulseResponse (const juce::File& file)
 {
-    if (! file.existsAsFile())
-        return false;
-    userCab.loadImpulseResponse (file, juce::dsp::Convolution::Stereo::no, juce::dsp::Convolution::Trim::yes, 0,
-                                 juce::dsp::Convolution::Normalise::yes);
-    irPath = file.getFullPathName();
-    userIRLoaded = true;
-    return true;
+    SlotSource source;
+    source.title = file.getFileNameWithoutExtension();
+    juce::String error;
+    return loadSlot (Slot::cab, file, source, error);
 }
 
 juce::String RigProcessor::getImpulseResponseName() const
 {
-    return irPath.isEmpty() ? juce::String ("No IR loaded") : juce::File (irPath).getFileNameWithoutExtension();
+    const auto source = getSource (Slot::cab);
+    return source.isEmpty() ? juce::String ("No IR loaded") : source.title;
+}
+
+bool RigProcessor::loadSlot (Slot slot, const juce::File& file, SlotSource source, juce::String& error)
+{
+    if (! file.existsAsFile())
+    {
+        error = "File not found: " + file.getFullPathName();
+        return false;
+    }
+    source.path = file.getFullPathName();
+    if (source.title.isEmpty())
+        source.title = file.getFileNameWithoutExtension();
+
+    bool loaded = true;
+    switch (slot)
+    {
+        case Slot::amp: loaded = ampCapture.load (file, error); break;
+        case Slot::pedal: loaded = pedalCapture.load (file, error); break;
+        case Slot::cab:
+            userCab.loadImpulseResponse (file, juce::dsp::Convolution::Stereo::no, juce::dsp::Convolution::Trim::yes, 0,
+                                         juce::dsp::Convolution::Normalise::yes);
+            userIRLoaded = true;
+            break;
+    }
+    if (! loaded)
+        return false;
+    {
+        const juce::ScopedLock scoped (sourceLock);
+        sources[static_cast<size_t> (slot)] = source;
+        if (slot == Slot::cab)
+            irPath = source.path;
+    }
+    sourcesChanged();
+    return true;
+}
+
+void RigProcessor::clearSlot (Slot slot)
+{
+    switch (slot)
+    {
+        case Slot::amp: ampCapture.clear(); break;
+        case Slot::pedal: pedalCapture.clear(); break;
+        case Slot::cab: userIRLoaded = false; break;
+    }
+    {
+        const juce::ScopedLock scoped (sourceLock);
+        sources[static_cast<size_t> (slot)] = {};
+        if (slot == Slot::cab)
+            irPath = {};
+    }
+    sourcesChanged();
+}
+
+RigProcessor::SlotSource RigProcessor::getSource (Slot slot) const
+{
+    const juce::ScopedLock scoped (sourceLock);
+    return sources[static_cast<size_t> (slot)];
+}
+
+void RigProcessor::sourcesChanged()
+{
+    juce::MessageManager::callAsync ([safe = juce::WeakReference<RigProcessor> (this)] {
+        if (auto* self = safe.get(); self != nullptr && self->onSourcesChanged)
+            self->onSourcesChanged();
+    });
+}
+
+void RigProcessor::handleAsyncUpdate()
+{
+    setLatencySamples (wantedLatency.load());
 }
 
 void RigProcessor::getStateInformation (juce::MemoryBlock& data)
 {
     auto state = apvts.copyState();
-    state.setProperty (irPathProperty, irPath, nullptr);
+    juce::ValueTree slots (slotsType);
+    {
+        const juce::ScopedLock scoped (sourceLock);
+        state.setProperty (irPathProperty, irPath, nullptr);
+        for (size_t i = 0; i < sources.size(); ++i)
+            if (! sources[i].isEmpty())
+                slots.appendChild (sources[i].toTree (static_cast<int> (i)), nullptr);
+    }
+    state.removeChild (state.getChildWithName (slotsType), nullptr);
+    state.appendChild (slots, nullptr);
     presets.writeTo (state);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, data);
@@ -453,11 +668,36 @@ void RigProcessor::setStateInformation (const void* data, int size)
         auto state = juce::ValueTree::fromXml (*xml);
         if (! state.hasType (apvts.state.getType()))
             return;
+        const auto slots = state.getChildWithName (slotsType);
         apvts.replaceState (state);
         presets.readFrom (state);
-        const juce::String path = state.getProperty (irPathProperty).toString();
-        if (path.isNotEmpty())
-            loadImpulseResponse (juce::File (path));
+
+        // Bring back what each slot held. A file that has gone missing keeps
+        // its credit, so the editor can offer to download it again.
+        std::array<SlotSource, 3> restored;
+        for (const auto& child : slots)
+        {
+            const int index = static_cast<int> (child["slot"]);
+            if (juce::isPositiveAndBelow (index, 3))
+                restored[static_cast<size_t> (index)] = SlotSource::fromTree (child);
+        }
+        const juce::String legacyIR = state.getProperty (irPathProperty).toString();
+        if (restored[2].isEmpty() && legacyIR.isNotEmpty())
+        {
+            restored[2].path = legacyIR;
+            restored[2].title = juce::File (legacyIR).getFileNameWithoutExtension();
+        }
+        for (size_t i = 0; i < restored.size(); ++i)
+        {
+            const auto slot = static_cast<Slot> (i);
+            juce::String error;
+            if (restored[i].isEmpty() || ! loadSlot (slot, juce::File (restored[i].path), restored[i], error))
+            {
+                const juce::ScopedLock scoped (sourceLock);
+                sources[i] = restored[i];
+            }
+        }
+        sourcesChanged();
     }
 }
 

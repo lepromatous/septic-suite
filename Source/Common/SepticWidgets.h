@@ -15,6 +15,9 @@ class Knob : public juce::Component
 public:
     Knob (APVTS& state, const juce::String& parameterID, const juce::String& label);
 
+    /// Renames the knob (the amp's Gain reads "Drive" on a capture).
+    void setLabel (const juce::String& label);
+
     void paint (juce::Graphics&) override;
     void resized() override;
 

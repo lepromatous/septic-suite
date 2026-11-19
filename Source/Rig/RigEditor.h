@@ -2,8 +2,9 @@
 
 #include "Common/SepticWidgets.h"
 #include "RigProcessor.h"
+#include "ToneBrowser.h"
 
-class RigEditor : public juce::AudioProcessorEditor
+class RigEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit RigEditor (RigProcessor&);
@@ -12,8 +13,13 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    /// For tests and screenshots.
+    ToneBrowser& getToneBrowser() { return browser; }
+
 private:
-    void chooseImpulseResponse();
+    void timerCallback() override;
+    void openBrowser (RigProcessor::Slot slot, int toneId);
+    void refreshCards();
 
     RigProcessor& processor;
     septic::SepticLookAndFeel lookAndFeel;
@@ -29,15 +35,20 @@ private:
     septic::ChoiceButtons channel;
     septic::Knob gain, bass, mid, treble, presence, depth, master, sag;
     septic::ChoiceMenu cabModel;
-    juce::TextButton loadIR { "LOAD IR" };
-    juce::Label irName;
     septic::Knob mic, cabLowCut, cabHighCut;
     septic::Fader thump, mud, gut, bite, fizz;
     septic::Knob delayTime, delayFeedback, delayMix;
     septic::Knob reverbSize, reverbPreDelay, reverbMix;
     septic::Knob input, output;
 
-    std::unique_ptr<juce::FileChooser> chooser;
+    /// The persistent way into TONE3000, in the header.
+    class Tone3000Button;
+    std::unique_ptr<Tone3000Button> tone3000Button;
+    CaptureCard ampCard, pedalCard, cabCard;
+    int shownChannel = -1, shownRotMode = -1;
+
+    // Last, so it sits on top of everything.
+    ToneBrowser browser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RigEditor)
 };
