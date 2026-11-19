@@ -9,6 +9,7 @@
 
 #include "Rig/RigProcessor.h"
 #include "Throat/ThroatProcessor.h"
+#include "Capture/CaptureSlot.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -341,6 +342,76 @@ void checkThroat (const juce::File* renderFolder)
             writeWav (renderFolder->getChildFile ("throat " + juce::String (p + 1).paddedLeft ('0', 2) + " " + name + ".wav"), out);
     }
 }
+/// The frequency of the strongest spectral peak, by FFT.
+double dominantFrequency (const std::vector<float>& x, int start, double rate)
+{
+    constexpr int order = 15;
+    constexpr int size = 1 << order;
+    juce::dsp::FFT fft (order);
+    std::vector<float> data (static_cast<size_t> (size * 2), 0.0f);
+    for (int i = 0; i < size && start + i < static_cast<int> (x.size()); ++i)
+        data[static_cast<size_t> (i)] = x[static_cast<size_t> (start + i)]
+                                        * static_cast<float> (0.5 - 0.5 * std::cos (2.0 * septic::pi * i / (size - 1)));
+    fft.performFrequencyOnlyForwardTransform (data.data());
+    int best = 1;
+    for (int bin = 2; bin < size / 2; ++bin)
+        if (data[static_cast<size_t> (bin)] > data[static_cast<size_t> (best)])
+            best = bin;
+    return best * rate / size;
+}
+
+void checkCaptures()
+{
+    std::cout << "\nNAM captures\n";
+    const juce::File examples (SEPTIC_NAM_EXAMPLES);
+    for (const auto* name : { "wavenet_a1_standard.nam", "A2.nam", "lstm.nam" })
+    {
+        const auto file = examples.getChildFile (name);
+        for (double rate : { 48000.0, 44100.0, 96000.0 })
+        {
+            septic::CaptureSlot slot;
+            slot.prepare (rate, blockSize);
+            juce::String error;
+            const bool loaded = slot.load (file, error);
+            const juce::String label = juce::String (name) + " at " + juce::String (rate / 1000.0, 1) + " kHz";
+            check (loaded, label + ": loads" + (error.isNotEmpty() ? " (" + error + ")" : juce::String()));
+            if (! loaded)
+                continue;
+
+            const int total = static_cast<int> (rate * 3.0);
+            std::vector<float> audio (static_cast<size_t> (total));
+            for (int i = 0; i < total; ++i)
+                audio[static_cast<size_t> (i)] = static_cast<float> (0.1 * std::sin (2.0 * septic::pi * 220.0 * i / rate));
+            const auto started = juce::Time::getHighResolutionTicks();
+            for (int start = 0; start < total; start += blockSize)
+                slot.process (audio.data() + start, std::min (blockSize, total - start));
+            const double seconds = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - started);
+
+            bool finite = true;
+            double energy = 0.0;
+            for (float x : audio)
+            {
+                finite = finite && std::isfinite (x);
+                energy += static_cast<double> (x) * x;
+            }
+            const double level = septic::gainToDb (std::sqrt (energy / total));
+            const double pitch = dominantFrequency (audio, total / 3, rate);
+            const auto info = slot.getInfo();
+            check (finite && level > -60.0, label + ": plays (" + juce::String (level, 1) + " dBFS RMS"
+                                               + (info.resampled ? ", resampled from " + juce::String (info.trainedRate / 1000.0, 1) + " kHz" : juce::String()) + ")");
+            check (std::abs (pitch - 220.0) < 3.0, label + ": keeps pitch (220 Hz in, " + juce::String (pitch, 1) + " Hz out)");
+            check ((total / rate) / seconds > 4.0, label + ": runs " + juce::String ((total / rate) / seconds, 1) + "x faster than real time");
+        }
+    }
+    {
+        septic::CaptureSlot slot;
+        slot.prepare (48000.0, blockSize);
+        juce::String error;
+        const bool failed = ! slot.load (examples.getChildFile ("not-there.nam"), error);
+        check (failed && error.isNotEmpty() && ! slot.isLoaded(), "a missing file fails cleanly (" + error + ")");
+    }
+}
+
 /// What a host does to a plugin, compressed: odd sample rates, odd and
 /// changing block sizes, every parameter automated at random, and the
 /// state saved and restored mid-stream.
@@ -436,6 +507,8 @@ int main (int argc, char* argv[])
 
     checkRig (renderFolder.get());
     checkThroat (renderFolder.get());
+
+    checkCaptures();
 
     std::cout << "\nHost abuse\n";
     torture<RigProcessor> ("Septic Rig");
