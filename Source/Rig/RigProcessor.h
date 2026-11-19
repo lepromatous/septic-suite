@@ -33,7 +33,7 @@ private:
 /// Septic Rig: gate, Rot pedal, amp (three modelled channels plus NAM
 /// captures), cab, EQ, delay and reverb, voiced for low-tuned death metal,
 /// sludge and crust.
-class RigProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
+class RigProcessor : public juce::AudioProcessor, private juce::AsyncUpdater, private juce::Timer
 {
 public:
     /// The three places a capture or IR can go.
@@ -113,6 +113,8 @@ private:
     void updateDSP();
     void handleAsyncUpdate() override;
     void sourcesChanged();
+    void timerCallback() override;
+    void loadBuiltInCab (int model);
 
     septic::params::Reader read;
 
@@ -125,8 +127,13 @@ private:
     septic::SubOctave subOctave;
     septic::RotPedal rot;
     septic::AmpModel amp;
-    septic::CabSim cab;
-    juce::dsp::Convolution userCab;
+    juce::dsp::Convolution builtInCab, userCab;
+    std::array<std::vector<float>, septic::CabImpulse::modelCount> cabImpulses;
+    std::atomic<int> wantedCab { 0 };
+    int loadedCab = -1;
+    juce::CriticalSection cabLock; // prepareToPlay against the timer, never the audio thread
+    septic::Biquad cabMicPeak, cabMicShelf, cabLowCut, cabHighCut, cabHighCut2;
+    float lastMic = -9.0f, lastCabLowCut = -1.0f, lastCabHighCut = -1.0f;
     septic::PostEQ eq;
     septic::TapeDelay delay;
     juce::Reverb reverb;
